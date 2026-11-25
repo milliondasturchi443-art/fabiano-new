@@ -12,7 +12,9 @@ const nextConfig: NextConfig = {
     serverActions: { bodySizeLimit: "60mb" },
   },
   images: {
-    formats: ["image/avif", "image/webp"],
+    // Только WebP: AVIF на слабом CPU кодируется в разы дольше (первые фото открывались до 3 с)
+    formats: ["image/webp"],
+    minimumCacheTTL: 31536000, // ключи фото неизменяемые
     deviceSizes: [390, 640, 828, 1080, 1440, 1920, 2400],
     remotePatterns: mediaUrl
       ? [{ protocol: mediaUrl.protocol.replace(":", "") as "http" | "https", hostname: mediaUrl.hostname, port: mediaUrl.port }]
