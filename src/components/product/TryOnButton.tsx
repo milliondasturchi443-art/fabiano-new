@@ -32,9 +32,11 @@ interface Props {
   categorySlug: string;
   colorCode: string | null;
   customPrompt?: string | null;
+  /** Если живой режим не подключился — предложить примерку по фото. */
+  onPhotoFallback?: () => void;
 }
 
-export function TryOnButton({ productName, imageUrl, categorySlug, colorCode, customPrompt }: Props) {
+export function TryOnButton({ productName, imageUrl, categorySlug, colorCode, customPrompt, onPhotoFallback }: Props) {
   const t = useTranslations("product");
   const [phase, setPhase] = useState<Phase>("closed");
   const [err, setErr] = useState<ErrKey>("generic");
@@ -144,7 +146,7 @@ export function TryOnButton({ productName, imageUrl, categorySlug, colorCode, cu
         /NotAllowed|Permission|NotFound|NotReadable|Overconstrained/i.test(name) ? "camera"
           : /RATE_LIMITED|429/.test(name) ? "limit"
           : /NOT_CONFIGURED|DISABLED|503/.test(name) ? "unavailable"
-          : /credit|balance|quota/i.test(name) ? "credits"
+          : /credit|balance|quota|Stale connect/i.test(name) ? "credits"
           : "generic",
       );
       setPhase("error");
@@ -227,7 +229,7 @@ export function TryOnButton({ productName, imageUrl, categorySlug, colorCode, cu
                   {phase === "error" && (
                     <div role="alert" className="max-w-xs">
                       <p className="text-sm text-danger">{t(`tryOnUi.err.${err}`)}</p>
-                      {detail && <p className="mt-2 break-words text-[0.65rem] text-muted">{detail}</p>}
+                      {detail && err !== "credits" && <p className="mt-2 break-words text-[0.65rem] text-muted">{detail}</p>}
                     </div>
                   )}
                 </div>
@@ -235,10 +237,13 @@ export function TryOnButton({ productName, imageUrl, categorySlug, colorCode, cu
             </div>
 
             <div className="space-y-3 border-t border-line p-5">
+              {phase === "error" && onPhotoFallback && (
+                <button type="button" onClick={() => { close(); onPhotoFallback(); }} className="btn btn-primary w-full">{t("tryOnUi.photoFallback")}</button>
+              )}
               {phase === "live" ? (
                 <button type="button" onClick={() => { void stop(); setPhase("intro"); }} className="btn btn-outline w-full">{t("tryOnUi.stop")}</button>
               ) : (
-                <button type="button" onClick={start} disabled={phase === "connecting"} className="btn btn-primary w-full disabled:opacity-50">
+                <button type="button" onClick={start} disabled={phase === "connecting"} className={`btn ${phase === "error" && onPhotoFallback ? "btn-outline" : "btn-primary"} w-full disabled:opacity-50`}>
                   {phase === "error" ? t("tryOnUi.retry") : t("tryOnUi.start")}
                 </button>
               )}

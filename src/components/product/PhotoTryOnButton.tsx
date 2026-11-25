@@ -17,6 +17,9 @@ interface Props {
   productSlug: string;
   imageUrl: string;
   colorCode: string | null;
+  /** Без своей кнопки: окно открывается извне (запасной вариант для живой примерки). */
+  hideTrigger?: boolean;
+  openSignal?: number;
 }
 
 /** Любой источник → JPEG не больше max px по длинной стороне, на белом фоне. */
@@ -51,7 +54,7 @@ async function blobToJpeg(blob: Blob, max: number): Promise<Blob> {
   }
 }
 
-export function PhotoTryOnButton({ productName, productSlug, imageUrl, colorCode }: Props) {
+export function PhotoTryOnButton({ productName, productSlug, imageUrl, colorCode, hideTrigger, openSignal }: Props) {
   const t = useTranslations("product");
   const [phase, setPhase] = useState<Phase>("closed");
   const [err, setErr] = useState<ErrKey>("generic");
@@ -201,11 +204,13 @@ export function PhotoTryOnButton({ productName, productSlug, imageUrl, colorCode
     urlsRef.current.forEach((u) => URL.revokeObjectURL(u));
   }, [stopCamera]);
 
+  useEffect(() => { if (openSignal) setPhase("intro"); }, [openSignal]);
+
   const shown = phase === "result" && resultUrl ? (showBefore ? personUrl : resultUrl) : null;
 
   return (
     <>
-      <button
+      {!hideTrigger && <button
         type="button"
         onClick={() => setPhase("intro")}
         className="relative flex h-[58px] w-full items-center justify-center gap-3 overflow-hidden border border-gold/60 bg-[radial-gradient(ellipse_at_center,rgb(122_26_45/0.85),rgb(40_6_12/0.9))] font-caps text-[0.72rem] uppercase tracking-[0.3em] text-champagne transition hover:border-gold"
@@ -213,7 +218,7 @@ export function PhotoTryOnButton({ productName, productSlug, imageUrl, colorCode
         <span className="absolute inset-0 -translate-x-full animate-[shine_3.4s_infinite] bg-[linear-gradient(110deg,transparent_30%,rgb(234_210_164/0.18)_50%,transparent_70%)]" aria-hidden />
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden><path d="M9 3 6 5 3 6l1 5h2v10h12V11h2l1-5-3-1-3-2a3 3 0 0 1-6 0Z" /></svg>
         {t("photoTry.button")}
-      </button>
+      </button>}
 
       <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={onFile} />
 

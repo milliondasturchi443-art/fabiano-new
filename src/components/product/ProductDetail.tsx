@@ -24,6 +24,7 @@ export function ProductDetail({ product, requestedColor, tryOn, anywear, deliver
   const pathname = usePathname();
 
   const [color, setColor] = useState(() => initialColor(product.colors, product.variants, requestedColor));
+  const [photoSignal, setPhotoSignal] = useState(0);
   const [size, setSize] = useState(() => initialSize(product.variants, color));
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [needSize, setNeedSize] = useState(false);
@@ -179,7 +180,18 @@ export function ProductDetail({ product, requestedColor, tryOn, anywear, deliver
             />
           )}
           {tryOn === "live" && (product.tryOnAsset.url ?? images[0]?.url) && (
+            <PhotoTryOnButton
+              hideTrigger
+              openSignal={photoSignal}
+              productName={product.name}
+              productSlug={product.slug}
+              imageUrl={(product.tryOnAsset.url ?? images[0]?.url)!}
+              colorCode={color}
+            />
+          )}
+          {tryOn === "live" && (product.tryOnAsset.url ?? images[0]?.url) && (
             <TryOnButton
+              onPhotoFallback={() => setPhotoSignal((n) => n + 1)}
               productName={product.name}
               imageUrl={(product.tryOnAsset.url ?? images[0]?.url)!}
               categorySlug={product.category.slug}

@@ -110,8 +110,9 @@
         "unavailable": "Live try-on is currently turned off.",
         "unsupported": "This browser does not support live try-on. Open a recent Chrome or Safari.",
         "generic": "Could not connect. Check your internet and try again.",
-        "credits": "Live try-on is temporarily unavailable. It will be back soon."
-      }
+        "credits": "Live try-on is unavailable right now. Try it on with a photo — the result takes 10–20 seconds."
+      },
+      "photoFallback": "Try it on with a photo"
     },
     "deliveryNote": "Items are ordered from China for you. Estimated delivery time: {days} days. We will confirm the exact date after you order.",
     "photoTry": {
