@@ -84,13 +84,14 @@ export default async function AdminSettings() {
       </SaveForm>
 
       <div className="panel" id="try-on" style={{ marginTop: 10 }}>
-        <div className="panel-h"><h4>Jonli kiyib koʻrish</h4></div>
+        <div className="panel-h"><h4>Kiyib koʻrish (AI)</h4></div>
         {([
-          { v: "decart", t: "Oʻz tugmamiz (tavsiya etiladi)", d: decartReady ? "«Hozir sotib olish» ostidagi «Jonli kiyib koʻrish» tugmasi. Toʻlov — Decart kalitingizdan, soniyasiga ~$0.02. Seans 90 soniyagacha." : "Ishlashi uchun Render → Environment’ga DECART_API_KEY qoʻshing." },
+          { v: "photo", t: "Surat orqali (tavsiya etiladi)", d: decartReady ? "Xaridor surat oladi yoki yuklaydi — 10–20 soniyada oʻsha kiyimda koʻrinadi. Decart kalitingizdan, 1 ta urinish ≈ $0.02. Bir kishiga kuniga 20 tagacha." : "Ishlashi uchun Render → Environment’ga DECART_API_KEY qoʻshing." },
+          { v: "decart", t: "Jonli video", d: decartReady ? "Kamera orqali real vaqtda. Decart kalitingizdan, soniyasiga ~$0.02 (30 soniya ≈ $0.60). Seans 90 soniyagacha." : "Ishlashi uchun Render → Environment’ga DECART_API_KEY qoʻshing." },
           { v: "anywear", t: "Anywear vidjeti", d: anywearOk ? "Anywear’ning suzuvchi oynasi (chap pastda)." : "Faqat doʻkon anywear.decart.ai/business’da roʻyxatdan oʻtgach ishlaydi. Hozircha tanlansa ham, saytda oʻz tugmamiz koʻrinadi." },
           { v: "off", t: "Oʻchirilgan", d: "Saytda kiyib koʻrish koʻrinmaydi." },
         ] as const).map((o) => {
-          const active = (s?.tryOnProvider ?? "decart") === o.v;
+          const active = (s?.tryOnProvider ?? "photo") === o.v;
           return (
             <form key={o.v} action={setTryOnProviderAction} className="srow">
               <input type="hidden" name="provider" value={o.v} />
@@ -98,7 +99,7 @@ export default async function AdminSettings() {
                 <b>{o.t} {active && <span className="st s3" style={{ marginLeft: 6 }}>yoqilgan</span>}</b>
                 <span className="d">{o.d}</span>
               </div>
-              <button type="submit" className={`sw ${active ? "on" : ""}`} disabled={!active && o.v === "decart" && !decartReady} aria-label={`${o.t} — yoqish`} />
+              <button type="submit" className={`sw ${active ? "on" : ""}`} disabled={!active && (o.v === "decart" || o.v === "photo") && !decartReady} aria-label={`${o.t} — yoqish`} />
             </form>
           );
         })}

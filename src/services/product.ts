@@ -134,10 +134,17 @@ export async function isAnywearActive(): Promise<boolean> {
   return s?.tryOnProvider === "anywear";
 }
 
-export async function isTryOnEnabledFor(product: ProductDetail): Promise<boolean> {
-  if (!process.env.DECART_API_KEY || product.images.length === 0) return false;
+export type TryOnMode = "photo" | "live";
+
+/**
+ * Какая своя кнопка примерки показывается под «Hozir sotib olish»:
+ * "photo" — по фото (Decart Lucy Image 2, ~$0.02 за снимок), "live" — живое видео (Decart Lucy V-TON, $0.02/с).
+ * В настройках: "photo" | "decart" (= живое видео, старое значение) | "anywear" | "off".
+ */
+export async function isTryOnEnabledFor(product: ProductDetail): Promise<TryOnMode | null> {
+  if (!process.env.DECART_API_KEY || product.images.length === 0) return null;
   const s = await prisma.storeSettings.findUnique({ where: { id: "default" }, select: { tryOnProvider: true } });
-  const provider = s?.tryOnProvider ?? "decart";
-  // Своя кнопка под «Hozir sotib olish» — всегда, кроме «off» и случая, когда реально работает виджет Anywear
-  return provider !== "off" && !(provider === "anywear" && anywearReady());
+  const provider = s?.tryOnProvider ?? "photo";
+  if (provider === "off" || (provider === "anywear" && anywearReady())) return null;
+  return provider === "decart" ? "live" : "photo";
 }

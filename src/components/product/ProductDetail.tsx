@@ -13,9 +13,10 @@ import { Gallery } from "./Gallery";
 import { SizeGuideDialog } from "./SizeGuideDialog";
 import { TryOnButton } from "./TryOnButton";
 import { AnywearTryOnButton } from "./AnywearTryOnButton";
+import { PhotoTryOnButton } from "./PhotoTryOnButton";
 import { WishlistButton } from "./WishlistButton";
 
-export function ProductDetail({ product, requestedColor, tryOn, anywear, deliveryNote }: { product: Product; requestedColor?: string | null; tryOn: boolean; anywear?: boolean; deliveryNote?: string | null }) {
+export function ProductDetail({ product, requestedColor, tryOn, anywear, deliveryNote }: { product: Product; requestedColor?: string | null; tryOn: "photo" | "live" | null; anywear?: boolean; deliveryNote?: string | null }) {
   const t = useTranslations("product");
   const tc = useTranslations("cart");
   const locale = useLocale() as AppLocale;
@@ -169,7 +170,15 @@ export function ProductDetail({ product, requestedColor, tryOn, anywear, deliver
             {t("buyNow")}
           </button>
           {anywear && <AnywearTryOnButton />}
-          {tryOn && (product.tryOnAsset.url ?? images[0]?.url) && (
+          {tryOn === "photo" && (product.tryOnAsset.url ?? images[0]?.url) && (
+            <PhotoTryOnButton
+              productName={product.name}
+              productSlug={product.slug}
+              imageUrl={(product.tryOnAsset.url ?? images[0]?.url)!}
+              colorCode={color}
+            />
+          )}
+          {tryOn === "live" && (product.tryOnAsset.url ?? images[0]?.url) && (
             <TryOnButton
               productName={product.name}
               imageUrl={(product.tryOnAsset.url ?? images[0]?.url)!}

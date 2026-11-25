@@ -113,7 +113,33 @@
         "credits": "Jonli kiyib koʻrish vaqtincha ishlamayapti. Tez orada tiklanadi."
       }
     },
-    "deliveryNote": "Mahsulotlar buyurtma asosida Xitoydan keltiriladi. Taxminiy yetkazib berish muddati — {days} kun. Aniq kunni buyurtmadan keyin xabar qilamiz."
+    "deliveryNote": "Mahsulotlar buyurtma asosida Xitoydan keltiriladi. Taxminiy yetkazib berish muddati — {days} kun. Aniq kunni buyurtmadan keyin xabar qilamiz.",
+    "photoTry": {
+      "button": "Kiyib koʻrish (AI)",
+      "intro": "Toʻliq boʻyingiz koʻrinadigan surat oling yoki yuklang — sunʼiy intellekt bu kiyimni ustingizga kiydirib koʻrsatadi.",
+      "tip1": "Kameradan 1,5–2 metr uzoqlashing, yorugʻ joyda turing.",
+      "tip2": "Qalin ustki kiyimsiz natija aniqroq boʻladi.",
+      "camera": "Suratga olish",
+      "upload": "Rasm yuklash",
+      "shoot": "3 soniyadan soʻng suratga olish",
+      "back": "Orqaga",
+      "processing": "Kiyim kiydirilmoqda… 10–20 soniya",
+      "again": "Boshqa surat",
+      "save": "Saqlash",
+      "before": "Asl surat",
+      "holdBefore": "Bosib turing — asl surat",
+      "resultAlt": "Kiyim kiydirilgan surat",
+      "privacy": "Suratlar saqlanmaydi va faqat kiyib koʻrish uchun ishlatiladi (Decart AI).",
+      "err": {
+        "camera": "Kameraga ruxsat yoʻq. Brauzer sozlamalarida kamerani yoqing yoki rasm yuklang.",
+        "limit": "Bugungi urinishlar soni tugadi. Keyinroq qayta urinib koʻring.",
+        "unavailable": "Kiyib koʻrish hozir oʻchirilgan.",
+        "credits": "Kiyib koʻrish vaqtincha ishlamayapti. Tez orada tiklanadi.",
+        "photo": "Bu rasmni ochib boʻlmadi. Boshqa JPG yoki PNG rasm tanlang.",
+        "timeout": "Javob kechikdi. Yana bir bor urinib koʻring.",
+        "generic": "Xatolik yuz berdi. Internetni tekshirib, qayta urinib koʻring."
+      }
+    }
   },
   "newsletter": {
     "title": "Yangiliklardan birinchi boʻlib xabardor boʻling",

@@ -113,7 +113,33 @@
         "credits": "Live try-on is temporarily unavailable. It will be back soon."
       }
     },
-    "deliveryNote": "Items are ordered from China for you. Estimated delivery time: {days} days. We will confirm the exact date after you order."
+    "deliveryNote": "Items are ordered from China for you. Estimated delivery time: {days} days. We will confirm the exact date after you order.",
+    "photoTry": {
+      "button": "Try it on (AI)",
+      "intro": "Take or upload a full-length photo — AI will dress you in this piece.",
+      "tip1": "Stand 1.5–2 m from the camera in a well-lit place.",
+      "tip2": "Results are more accurate without bulky outerwear.",
+      "camera": "Take a photo",
+      "upload": "Upload a photo",
+      "shoot": "Shoot in 3 seconds",
+      "back": "Back",
+      "processing": "Dressing you… 10–20 seconds",
+      "again": "Another photo",
+      "save": "Save",
+      "before": "Original photo",
+      "holdBefore": "Hold — original photo",
+      "resultAlt": "Photo wearing the item",
+      "privacy": "Photos are not stored and are used only for the try-on (Decart AI).",
+      "err": {
+        "camera": "No camera access. Allow the camera in your browser settings or upload a photo.",
+        "limit": "You've used today's attempts. Please try again later.",
+        "unavailable": "Try-on is turned off right now.",
+        "credits": "Try-on is temporarily unavailable. It will be back soon.",
+        "photo": "Couldn't open this photo. Choose another one (JPG or PNG).",
+        "timeout": "The response took too long. Please try again.",
+        "generic": "Something went wrong. Check your connection and try again."
+      }
+    }
   },
   "newsletter": {
     "title": "Be the first to know",
