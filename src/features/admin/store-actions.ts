@@ -200,8 +200,8 @@ export async function togglePaymentAction(form: FormData) {
 export async function setTryOnProviderAction(form: FormData) {
   await requireAdmin("*");
   const v = String(form.get("provider") ?? "");
-  if (!["photo", "anywear", "decart", "off"].includes(v)) return;
-  await prisma.storeSettings.upsert({ where: { id: "default" }, create: { id: "default", tryOnProvider: v, tryOnEnabled: v === "decart" || v === "photo" }, update: { tryOnProvider: v, tryOnEnabled: v === "decart" || v === "photo" } });
+  if (!["ar", "photo", "anywear", "decart", "off"].includes(v)) return;
+  await prisma.storeSettings.upsert({ where: { id: "default" }, create: { id: "default", tryOnProvider: v, tryOnEnabled: v !== "off" }, update: { tryOnProvider: v, tryOnEnabled: v !== "off" } });
   revalidatePath("/admin/settings");
   revalidatePath("/", "layout");
 }

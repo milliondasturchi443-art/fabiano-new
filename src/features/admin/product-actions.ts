@@ -129,6 +129,7 @@ export async function saveProductEditorAction(_prev: ProductEditorState, form: F
     await prisma.$transaction(async (tx) => {
       const data = {
         tryOnPrompt: txt("tryOnPrompt", 600) || null,
+        arImageKey: null, // фото могли поменяться — AR-вырезка пересоздастся при следующей примерке
         sku,
         slug,
         gender: d.gender,

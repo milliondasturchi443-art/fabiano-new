@@ -140,6 +140,27 @@
         "timeout": "Javob kechikdi. Yana bir bor urinib koʻring.",
         "generic": "Xatolik yuz berdi. Internetni tekshirib, qayta urinib koʻring."
       }
+    },
+    "arTry": {
+      "button": "Jonli kiyib koʻrish",
+      "intro": "Kamerani yoqing — kiyim real vaqtda ustingizda koʻrinadi va siz bilan birga harakatlanadi. Bepul, hammasi telefoningizda ishlaydi.",
+      "tip1": "Kameradan 1,5–2 metr uzoqlashing, elkalaringiz kadrda koʻrinsin.",
+      "tip2": "Yorugʻ joyda, toʻgʻri turib koʻring.",
+      "snap": "Suratga olish",
+      "hintTop": "Biroz orqaroq turing — elkalaringiz va belingiz kadrda koʻrinsin.",
+      "hintBottom": "Orqaroq turing — belingiz va oyoqlaringiz kadrda koʻrinsin.",
+      "aiCta": "Aniqroq natija kerakmi? AI orqali surat bilan kiyib koʻring →",
+      "privacy": "Kamera tasviri hech qayerga yuborilmaydi — hammasi qurilmangizda ishlaydi.",
+      "step": {
+        "camera": "Kamera yoqilmoqda…",
+        "model": "Tana kuzatuvi yuklanmoqda…",
+        "garment": "Kiyim tayyorlanmoqda… (birinchi marta 10–20 soniya)"
+      },
+      "err": {
+        "camera": "Kameraga ruxsat yoʻq. Brauzer sozlamalarida kamerani yoqing.",
+        "unsupported": "Bu brauzer kamerani qoʻllab-quvvatlamaydi. Yangi Chrome yoki Safari’ni oching.",
+        "generic": "Ishga tushirib boʻlmadi. Internetni tekshirib, qayta urinib koʻring."
+      }
     }
   },
   "newsletter": {

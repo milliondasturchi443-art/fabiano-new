@@ -86,12 +86,13 @@ export default async function AdminSettings() {
       <div className="panel" id="try-on" style={{ marginTop: 10 }}>
         <div className="panel-h"><h4>Kiyib koʻrish (AI)</h4></div>
         {([
-          { v: "photo", t: "Surat orqali (tavsiya etiladi)", d: decartReady ? "Xaridor surat oladi yoki yuklaydi — 10–20 soniyada oʻsha kiyimda koʻrinadi. Decart kalitingizdan, 1 ta urinish ≈ $0.02. Bir kishiga kuniga 20 tagacha." : "Ishlashi uchun Render → Environment’ga DECART_API_KEY qoʻshing." },
+          { v: "ar", t: "Jonli AR + AI surat (tavsiya etiladi)", d: "Bepul jonli kiyib koʻrish: kiyim kamerada tanaga «yopishib» harakatlanadi (telefonning oʻzida ishlaydi, toʻlov yoʻq). Oyoq kiyim va aksessuarlarda — faqat AI surat. Yonida «Kiyib koʻrish (AI)» — realistik surat, ≈ $0.01. Har bir mahsulot uchun birinchi ochilishda kiyim fondan bir marta ajratiladi (≈ $0.02)." },
+          { v: "photo", t: "Faqat surat orqali (AI)", d: decartReady ? "Xaridor surat oladi yoki yuklaydi — 10–20 soniyada oʻsha kiyimda koʻrinadi. Decart kalitingizdan, 1 ta urinish ≈ $0.01. Bir kishiga kuniga 20 tagacha." : "Ishlashi uchun Render → Environment’ga DECART_API_KEY qoʻshing." },
           { v: "decart", t: "Jonli video", d: decartReady ? "Kamera orqali real vaqtda. Decart kalitingizdan, soniyasiga ~$0.02 (30 soniya ≈ $0.60). Seans 90 soniyagacha." : "Ishlashi uchun Render → Environment’ga DECART_API_KEY qoʻshing." },
           { v: "anywear", t: "Anywear vidjeti", d: anywearOk ? "Anywear’ning suzuvchi oynasi (chap pastda)." : "Faqat doʻkon anywear.decart.ai/business’da roʻyxatdan oʻtgach ishlaydi. Hozircha tanlansa ham, saytda oʻz tugmamiz koʻrinadi." },
           { v: "off", t: "Oʻchirilgan", d: "Saytda kiyib koʻrish koʻrinmaydi." },
         ] as const).map((o) => {
-          const active = (s?.tryOnProvider ?? "photo") === o.v;
+          const active = (s?.tryOnProvider ?? "ar") === o.v;
           return (
             <form key={o.v} action={setTryOnProviderAction} className="srow">
               <input type="hidden" name="provider" value={o.v} />

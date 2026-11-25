@@ -14,9 +14,11 @@ import { SizeGuideDialog } from "./SizeGuideDialog";
 import { TryOnButton } from "./TryOnButton";
 import { AnywearTryOnButton } from "./AnywearTryOnButton";
 import { PhotoTryOnButton } from "./PhotoTryOnButton";
+import { ArTryOnButton } from "./ArTryOnButton";
+import { arSlotFor } from "@/features/virtual-try-on/ar-fit";
 import { WishlistButton } from "./WishlistButton";
 
-export function ProductDetail({ product, requestedColor, tryOn, anywear, deliveryNote }: { product: Product; requestedColor?: string | null; tryOn: "photo" | "live" | null; anywear?: boolean; deliveryNote?: string | null }) {
+export function ProductDetail({ product, requestedColor, tryOn, aiPhoto, anywear, deliveryNote }: { product: Product; requestedColor?: string | null; tryOn: "ar" | "photo" | "live" | null; aiPhoto?: boolean; anywear?: boolean; deliveryNote?: string | null }) {
   const t = useTranslations("product");
   const tc = useTranslations("cart");
   const locale = useLocale() as AppLocale;
@@ -25,6 +27,8 @@ export function ProductDetail({ product, requestedColor, tryOn, anywear, deliver
 
   const [color, setColor] = useState(() => initialColor(product.colors, product.variants, requestedColor));
   const [photoSignal, setPhotoSignal] = useState(0);
+  const tryOnImage = product.tryOnAsset.url ?? product.images[0]?.url ?? null;
+  const arSlot = arSlotFor(product.category.slug);
   const [size, setSize] = useState(() => initialSize(product.variants, color));
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [needSize, setNeedSize] = useState(false);
@@ -171,6 +175,25 @@ export function ProductDetail({ product, requestedColor, tryOn, anywear, deliver
             {t("buyNow")}
           </button>
           {anywear && <AnywearTryOnButton />}
+          {tryOn === "ar" && tryOnImage && arSlot && (
+            <ArTryOnButton
+              productName={product.name}
+              productSlug={product.slug}
+              imageUrl={tryOnImage}
+              slot={arSlot}
+              onAiPhoto={aiPhoto ? () => setPhotoSignal((n) => n + 1) : undefined}
+            />
+          )}
+          {tryOn === "ar" && tryOnImage && aiPhoto && (
+            <PhotoTryOnButton
+              hideTrigger={Boolean(arSlot)}
+              openSignal={photoSignal}
+              productName={product.name}
+              productSlug={product.slug}
+              imageUrl={tryOnImage}
+              colorCode={color}
+            />
+          )}
           {tryOn === "photo" && (product.tryOnAsset.url ?? images[0]?.url) && (
             <PhotoTryOnButton
               productName={product.name}

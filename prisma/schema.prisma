@@ -282,6 +282,7 @@ model Product {
   sizeGuide     SizeGuide?    @relation(fields: [sizeGuideId], references: [id], onDelete: SetNull)
   tryOnEnabled  Boolean       @default(false) // товар подготовлен для Fabiano Live Try-On
   tryOnPrompt   String?       // описание вещи для живой примерки (англ.), пишет админ; иначе собирается автоматически
+  arImageKey    String?       // вырезанная вещь без фона (PNG) для бесплатной AR-примерки; сбрасывается при сохранении товара
   publishedAt   DateTime?
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
@@ -672,7 +673,7 @@ model StoreSettings {
   enabledLocales  Locale[] @default([uz, ru])
   homeContent     Json?    // тексты Brand Section и т.п. по локалям
   tryOnEnabled    Boolean  @default(false) // живая примерка Decart; работает только при заданном DECART_API_KEY
-  tryOnProvider   String   @default("photo") // "photo" — по фото (Decart Lucy Image 2) | "decart" — живое видео Decart | "anywear" — виджет Anywear | "off"
+  tryOnProvider   String   @default("ar") // "ar" — своя AR вживую + AI-фото | "photo" — только по фото (Decart Lucy Image 2) | "decart" — живое видео Decart | "anywear" — виджет Anywear | "off"
   updatedAt       DateTime @updatedAt
 }
 

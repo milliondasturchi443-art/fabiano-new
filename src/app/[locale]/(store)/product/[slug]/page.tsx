@@ -105,7 +105,7 @@ export default async function ProductPage({ params, searchParams }: Props) {
             { name: product.name },
           ]}
         />
-        <ProductDetail product={product} requestedColor={color} tryOn={tryOn} anywear={anywear} deliveryNote={deliveryNote} />
+        <ProductDetail product={product} requestedColor={color} tryOn={tryOn} aiPhoto={Boolean(process.env.DECART_API_KEY)} anywear={anywear} deliveryNote={deliveryNote} />
         {related.length > 0 && (
           <ProductRail title={tp("related")} href={`${genderPath}/${product.category.slug}`} viewAll={t("allInCategory")} products={related} emptyText="" />
         )}

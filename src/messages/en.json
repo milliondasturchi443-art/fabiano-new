@@ -140,6 +140,27 @@
         "timeout": "The response took too long. Please try again.",
         "generic": "Something went wrong. Check your connection and try again."
       }
+    },
+    "arTry": {
+      "button": "Try it on live",
+      "intro": "Turn on the camera — the piece appears on you in real time and moves with you. Free, everything runs on your phone.",
+      "tip1": "Stand 1.5–2 m away so your shoulders are in frame.",
+      "tip2": "Stand straight in a well-lit place.",
+      "snap": "Take a snapshot",
+      "hintTop": "Step back a little — your shoulders and waist should be in frame.",
+      "hintBottom": "Step back — your waist and legs should be in frame.",
+      "aiCta": "Want it more accurate? Try it on with an AI photo →",
+      "privacy": "Camera video never leaves your device — everything runs locally.",
+      "step": {
+        "camera": "Turning on the camera…",
+        "model": "Loading body tracking…",
+        "garment": "Preparing the piece… (10–20 seconds the first time)"
+      },
+      "err": {
+        "camera": "No camera access. Allow the camera in your browser settings.",
+        "unsupported": "This browser doesn't support the camera. Open a recent Chrome or Safari.",
+        "generic": "Couldn't start. Check your connection and try again."
+      }
     }
   },
   "newsletter": {

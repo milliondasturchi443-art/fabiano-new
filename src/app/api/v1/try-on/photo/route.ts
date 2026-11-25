@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 /**
- * Примерка по фото — Decart Lucy Image 2 (тот же DECART_API_KEY, ~$0.02 за картинку 720p).
+ * Примерка по фото — Decart Lucy Image 2 (тот же DECART_API_KEY, ~$0.01 за картинку 480p).
  * Браузер присылает фото покупателя и фото вещи (JPEG), текст задания собирается здесь
  * по товару из БД — чужой промпт через наш ключ отправить нельзя. Фото нигде не сохраняются.
  */
@@ -50,7 +50,7 @@ export async function POST(req: Request) {
   body.set("prompt", tryOnPrompt(product.category.slug, color, custom));
   body.set("data", person, "person.jpg");
   body.set("reference_image", garment, "garment.jpg");
-  body.set("resolution", "720p");
+  body.set("resolution", "480p"); // $0.01 вместо $0.02 — на экране телефона разница почти не видна
   body.set("enhance_prompt", custom ? "false" : "true");
 
   try {

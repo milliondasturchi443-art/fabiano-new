@@ -134,17 +134,20 @@ export async function isAnywearActive(): Promise<boolean> {
   return s?.tryOnProvider === "anywear";
 }
 
-export type TryOnMode = "photo" | "live";
+export type TryOnMode = "ar" | "photo" | "live";
 
 /**
  * Какая своя кнопка примерки показывается под «Hozir sotib olish»:
- * "photo" — по фото (Decart Lucy Image 2, ~$0.02 за снимок), "live" — живое видео (Decart Lucy V-TON, $0.02/с).
- * В настройках: "photo" | "decart" (= живое видео, старое значение) | "anywear" | "off".
+ * "ar" — своя бесплатная AR вживую + AI-фото, "photo" — только по фото (Decart Lucy Image 2, ~$0.01),
+ * "live" — живое видео Decart Lucy V-TON ($0.02/с). В настройках: "ar" | "photo" | "decart" | "anywear" | "off".
  */
 export async function isTryOnEnabledFor(product: ProductDetail): Promise<TryOnMode | null> {
-  if (!process.env.DECART_API_KEY || product.images.length === 0) return null;
+  if (product.images.length === 0) return null;
   const s = await prisma.storeSettings.findUnique({ where: { id: "default" }, select: { tryOnProvider: true } });
-  const provider = s?.tryOnProvider ?? "photo";
+  const provider = s?.tryOnProvider ?? "ar";
   if (provider === "off" || (provider === "anywear" && anywearReady())) return null;
+  // AR работает без ключа (AI-фото рядом показывается только с ключом — см. ProductDetail)
+  if (provider === "ar" || provider === "anywear") return "ar";
+  if (!process.env.DECART_API_KEY) return null;
   return provider === "decart" ? "live" : "photo";
 }
