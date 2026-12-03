@@ -1,5 +1,6 @@
 "use client";
 
+import { createPortal } from "react-dom";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { reportClientError } from "@/lib/client-error";
@@ -222,7 +223,8 @@ export function PhotoTryOnButton({ productName, productSlug, imageUrl, colorCode
 
       <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={onFile} />
 
-      {phase !== "closed" && (
+      {/* Портал в body: иначе шапка сайта перекрывает окно (другой контекст наложения) */}
+      {phase !== "closed" && typeof document !== "undefined" && createPortal(
         <div role="dialog" aria-modal="true" aria-label={t("photoTry.button")} className="fixed inset-0 z-[200] flex items-center justify-center bg-black/85 p-0 backdrop-blur-sm sm:p-6">
           <div className="relative flex h-full w-full max-w-[520px] flex-col overflow-hidden border-gold/30 bg-canvas sm:h-auto sm:max-h-[94vh] sm:border">
             <div className="flex items-center justify-between border-b border-line px-5 py-3">
@@ -235,7 +237,7 @@ export function PhotoTryOnButton({ productName, productSlug, imageUrl, colorCode
               </button>
             </div>
 
-            <div className="relative min-h-0 flex-1 bg-black sm:flex-none sm:aspect-[3/4]">
+            <div className="relative min-h-0 flex-1 bg-black sm:flex-none sm:aspect-[3/4] sm:max-h-[calc(94vh-280px)]">
               {/* Камера — зеркально, как в зеркале */}
               <video ref={videoRef} playsInline muted autoPlay className={`absolute inset-0 h-full w-full -scale-x-100 object-cover ${phase === "camera" ? "opacity-100" : "opacity-0"}`} />
               {phase === "camera" && (
@@ -309,7 +311,7 @@ export function PhotoTryOnButton({ productName, productSlug, imageUrl, colorCode
             </div>
           </div>
         </div>
-      )}
+      , document.body)}
     </>
   );
 }

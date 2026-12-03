@@ -1,5 +1,6 @@
 "use client";
 
+import { createPortal } from "react-dom";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { fetchTryOnToken, isTryOnSupported, LIVE_SIZE, TRY_ON_MAX_SECONDS, TRY_ON_MODEL } from "@/features/virtual-try-on/adapter";
@@ -229,7 +230,8 @@ export function TryOnButton({ productName, productSlug, imageUrl, categorySlug, 
         {t("tryOn")}
       </button>
 
-      {phase !== "closed" && (
+      {/* Портал в body: иначе шапка сайта перекрывает окно (другой контекст наложения) */}
+      {phase !== "closed" && typeof document !== "undefined" && createPortal(
         <div role="dialog" aria-modal="true" aria-label={t("tryOn")} className="fixed inset-0 z-[200] flex items-center justify-center bg-black/85 p-0 backdrop-blur-sm sm:p-6">
           <div className={`relative flex h-full w-full flex-col ${phase === "live" && frame.w > frame.h ? "max-w-[880px]" : "max-w-[520px]"} overflow-hidden border-gold/30 bg-canvas sm:h-auto sm:max-h-[92vh] sm:border`}>
             <div className="flex items-center justify-between border-b border-line px-5 py-3">
@@ -242,7 +244,7 @@ export function TryOnButton({ productName, productSlug, imageUrl, categorySlug, 
               </button>
             </div>
 
-            <div className="relative min-h-0 flex-1 bg-black sm:flex-none sm:[aspect-ratio:var(--ar)]" style={{ "--ar": phase === "live" ? `${frame.w} / ${frame.h}` : "3 / 4" } as React.CSSProperties}>
+            <div className="relative min-h-0 flex-1 bg-black sm:flex-none sm:[aspect-ratio:var(--ar)] sm:max-h-[calc(92vh-230px)]" style={{ "--ar": phase === "live" ? `${frame.w} / ${frame.h}` : "3 / 4" } as React.CSSProperties}>
               {/* object-contain: кадр модели показываем целиком, без растягивания; зеркально — как в зеркале */}
               <video ref={videoRef} playsInline muted autoPlay className={`h-full w-full -scale-x-100 object-contain ${phase === "live" ? "opacity-100" : "opacity-0"}`} />
 
@@ -298,7 +300,7 @@ export function TryOnButton({ productName, productSlug, imageUrl, categorySlug, 
             </div>
           </div>
         </div>
-      )}
+      , document.body)}
     </>
   );
 }
