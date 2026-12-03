@@ -9,6 +9,8 @@
 
 export interface FittedCamera {
   stream: MediaStream; // готовый поток нужной пропорции — его и отправляем в модель
+  /** Текущий кадр (то же, что уходит в модель) как JPEG. */
+  snapshot: (quality?: number) => Promise<Blob>;
   width: number;
   height: number;
   stop: () => void;
@@ -16,7 +18,8 @@ export interface FittedCamera {
 
 const FPS = 24;
 
-export async function openFittedCamera(): Promise<FittedCamera> {
+/** size — фиксированный кадр (Eden Live принимает только 1280×704); без него — 1280×720 или 720×1280. */
+export async function openFittedCamera(size?: { width: number; height: number }): Promise<FittedCamera> {
   const cam = await navigator.mediaDevices.getUserMedia({
     audio: false,
     video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: FPS } },
@@ -31,8 +34,8 @@ export async function openFittedCamera(): Promise<FittedCamera> {
 
   // Портрет — если сама камера отдаёт вертикальный кадр или экран вертикальный (телефон)
   const portrait = video.videoHeight > video.videoWidth || (window.innerHeight > window.innerWidth && window.innerWidth < 900);
-  const width = portrait ? 720 : 1280;
-  const height = portrait ? 1280 : 720;
+  const width = size?.width ?? (portrait ? 720 : 1280);
+  const height = size?.height ?? (portrait ? 1280 : 720);
 
   const canvas = document.createElement("canvas");
   canvas.width = width;
@@ -59,6 +62,7 @@ export async function openFittedCamera(): Promise<FittedCamera> {
   const stream = canvas.captureStream(FPS);
   return {
     stream,
+    snapshot: (quality = 0.9) => new Promise<Blob>((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error("IMAGE_ENCODE"))), "image/jpeg", quality)),
     width,
     height,
     stop: () => {

@@ -223,8 +223,20 @@ export function ProductDetail({ product, requestedColor, tryOn, aiPhoto, anywear
             />
           )}
           {tryOn === "fal" && (product.tryOnAsset.url ?? images[0]?.url) && (
+            <PhotoTryOnButton
+              hideTrigger
+              openSignal={photoSignal}
+              productName={product.name}
+              productSlug={product.slug}
+              imageUrl={(product.tryOnAsset.url ?? images[0]?.url)!}
+              colorCode={color}
+            />
+          )}
+          {tryOn === "fal" && (product.tryOnAsset.url ?? images[0]?.url) && (
             <TryOnButton
               engine="fal"
+              productSlug={product.slug}
+              onPhotoFallback={() => setPhotoSignal((n) => n + 1)}
               productName={product.name}
               imageUrl={(product.tryOnAsset.url ?? images[0]?.url)!}
               categorySlug={product.category.slug}

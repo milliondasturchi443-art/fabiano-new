@@ -103,7 +103,7 @@
       "close": "Yopish",
       "connecting": "Ulanmoqda…",
       "secondsLeft": "{n} s",
-      "privacy": "Video saqlanmaydi va faqat kiyib koʻrish uchun ishlatiladi (Decart AI).",
+      "privacy": "Video saqlanmaydi va faqat kiyib koʻrish uchun ishlatiladi (AI).",
       "err": {
         "camera": "Kameraga ruxsat berilmadi. Brauzer sozlamalarida kameraga ruxsat bering.",
         "limit": "Juda koʻp urinish. Birozdan keyin qayta urinib koʻring.",
@@ -130,7 +130,7 @@
       "before": "Asl surat",
       "holdBefore": "Bosib turing — asl surat",
       "resultAlt": "Kiyim kiydirilgan surat",
-      "privacy": "Suratlar saqlanmaydi va faqat kiyib koʻrish uchun ishlatiladi (Decart AI).",
+      "privacy": "Suratlar saqlanmaydi va faqat kiyib koʻrish uchun ishlatiladi (AI).",
       "err": {
         "camera": "Kameraga ruxsat yoʻq. Brauzer sozlamalarida kamerani yoqing yoki rasm yuklang.",
         "limit": "Bugungi urinishlar soni tugadi. Keyinroq qayta urinib koʻring.",

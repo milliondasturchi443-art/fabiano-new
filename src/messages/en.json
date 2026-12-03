@@ -103,7 +103,7 @@
       "close": "Close",
       "connecting": "Connecting…",
       "secondsLeft": "{n} s",
-      "privacy": "Video is not stored and is used only for the try-on (Decart AI).",
+      "privacy": "Video is not stored and is used only for the try-on (AI).",
       "err": {
         "camera": "Camera access was denied. Allow the camera in your browser settings.",
         "limit": "Too many attempts. Please try again a bit later.",
@@ -130,7 +130,7 @@
       "before": "Original photo",
       "holdBefore": "Hold — original photo",
       "resultAlt": "Photo wearing the item",
-      "privacy": "Photos are not stored and are used only for the try-on (Decart AI).",
+      "privacy": "Photos are not stored and are used only for the try-on (AI).",
       "err": {
         "camera": "No camera access. Allow the camera in your browser settings or upload a photo.",
         "limit": "You've used today's attempts. Please try again later.",

@@ -39,3 +39,26 @@ export function tryOnPrompt(categorySlug: string, colorCode: string | null, cust
     ? `Add ${item} to the person where it is naturally worn, ${keep}`
     : `Substitute the person's current ${slot.target} with ${item}, ${keep}`;
 }
+
+function itemText(categorySlug: string, colorCode: string | null, custom?: string | null) {
+  const slot = SLOT[categorySlug] ?? { mode: "substitute" as const, target: "top", item: "garment", fit: "same cut and length" };
+  const color = colorCode ? COLOR_EN[colorCode] ?? "" : "";
+  const c = custom?.trim();
+  const item = c && !/^(substitute|replace|add|put|change)\b/i.test(c) ? c : `${color ? `${color} ` : ""}${slot.item}`;
+  return { slot, item };
+}
+
+/** Живая примерка (Eden Live): задание для «опорного» кадра — FLUX.2 надевает вещь с фото 2 на человека с фото 1. */
+export function anchorPrompt(categorySlug: string, colorCode: string | null, custom?: string | null): string {
+  const { slot, item } = itemText(categorySlug, colorCode, custom);
+  const action = slot.mode === "add"
+    ? `Add the ${item} from image 2 to the person from image 1 where it is naturally worn`
+    : `Dress the person from image 1 in the ${item} from image 2, replacing their current ${slot.target}`;
+  return `${action}, matching image 2 exactly: same color, fabric, pattern, logo and details, natural fit. Keep the person's face, hair, pose, body, framing, camera angle and the whole background exactly the same as image 1. Photorealistic webcam photo.`;
+}
+
+/** Живая примерка (Eden Live): как должно выглядеть видео. */
+export function livePrompt(categorySlug: string, colorCode: string | null, custom?: string | null): string {
+  const { item } = itemText(categorySlug, colorCode, custom);
+  return `Photorealistic webcam video of the same person wearing the ${item} exactly as in the reference image, same face, same hair, same background, natural lighting.`;
+}

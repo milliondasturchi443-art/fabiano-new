@@ -150,6 +150,6 @@ export async function isTryOnEnabledFor(product: ProductDetail): Promise<TryOnMo
   // AR работает без ключа (AI-фото рядом показывается только с ключом — см. ProductDetail)
   if (provider === "ar" || provider === "anywear") return "ar";
   if (provider === "fal") return process.env.FAL_KEY ? "fal" : null;
-  if (!process.env.DECART_API_KEY) return null;
-  return provider === "decart" ? "live" : "photo";
+  if (provider === "photo") return process.env.FAL_KEY || process.env.DECART_API_KEY ? "photo" : null;
+  return process.env.DECART_API_KEY ? "live" : null;
 }

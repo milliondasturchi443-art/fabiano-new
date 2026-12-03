@@ -2,10 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { fetchTryOnToken, isTryOnSupported, TRY_ON_MAX_SECONDS, TRY_ON_MODEL } from "@/features/virtual-try-on/adapter";
-import { tryOnPrompt } from "@/features/virtual-try-on/prompt";
+import { fetchTryOnToken, isTryOnSupported, LIVE_SIZE, TRY_ON_MAX_SECONDS, TRY_ON_MODEL } from "@/features/virtual-try-on/adapter";
+import { livePrompt, tryOnPrompt } from "@/features/virtual-try-on/prompt";
 import { openFittedCamera, type FittedCamera } from "@/features/virtual-try-on/camera";
-import { openFalTryOn } from "@/features/virtual-try-on/fal-live";
+import { openEdenTryOn } from "@/features/virtual-try-on/eden-live";
 import { reportClientError } from "@/lib/client-error";
 
 /** Минимальный контракт @decartai/sdk, который мы используем (см. docs.platform.decart.ai). */
@@ -29,17 +29,19 @@ type ErrKey = "camera" | "limit" | "unavailable" | "unsupported" | "credits" | "
 
 interface Props {
   productName: string;
+  /** Нужен для живой примерки через fal (образец собирается на сервере по товару). */
+  productSlug?: string;
   imageUrl: string;
   categorySlug: string;
   colorCode: string | null;
   customPrompt?: string | null;
   /** Если живой режим не подключился — предложить примерку по фото. */
   onPhotoFallback?: () => void;
-  /** "decart" — напрямую через Decart (DECART_API_KEY), "fal" — та же модель через fal.ai (FAL_KEY). */
+  /** "decart" — Decart Lucy напрямую (DECART_API_KEY), "fal" — Eden Live через fal.ai (FAL_KEY). */
   engine?: "decart" | "fal";
 }
 
-export function TryOnButton({ productName, imageUrl, categorySlug, colorCode, customPrompt, onPhotoFallback, engine = "decart" }: Props) {
+export function TryOnButton({ productName, productSlug, imageUrl, categorySlug, colorCode, customPrompt, onPhotoFallback, engine = "decart" }: Props) {
   const t = useTranslations("product");
   const [phase, setPhase] = useState<Phase>("closed");
   const [err, setErr] = useState<ErrKey>("generic");
@@ -70,7 +72,13 @@ export function TryOnButton({ productName, imageUrl, categorySlug, colorCode, cu
     ctx.drawImage(bmp, 0, 0, c.width, c.height);
     const image = await new Promise<Blob>((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error("IMAGE_ENCODE"))), "image/jpeg", 0.9));
     // Своё описание от админа отправляем как есть; автоматическое — Decart дополнительно уточняет (enhance)
-    return { prompt: tryOnPrompt(categorySlug, colorCode, customPrompt), image, enhance: !customPrompt };
+    return {
+      prompt: tryOnPrompt(categorySlug, colorCode, customPrompt),
+      image,
+      enhance: !customPrompt,
+      color: colorCode,
+      live: livePrompt(categorySlug, colorCode, customPrompt),
+    };
   }, [imageUrl, categorySlug, colorCode, customPrompt]);
 
   const stop = useCallback(async () => {
@@ -96,7 +104,7 @@ export function TryOnButton({ productName, imageUrl, categorySlug, colorCode, cu
     setPhase("connecting");
     setLeft(TRY_ON_MAX_SECONDS);
     try {
-      const cam = await openFittedCamera();
+      const cam = await openFittedCamera(engine === "fal" ? LIVE_SIZE : undefined);
       if (run !== runRef.current) { cam.stop(); return; }
       camRef.current = cam;
       setFrame({ w: cam.width, h: cam.height });
@@ -121,7 +129,20 @@ export function TryOnButton({ productName, imageUrl, categorySlug, colorCode, cu
       if (engine === "fal") {
         const g = await garment();
         if (run !== runRef.current) return;
-        const session = await openFalTryOn({ stream, garment: g, onRemote: onRemoteStream, onFail: onSessionError });
+        const session = await openEdenTryOn({
+          stream,
+          snapshot: () => cam.snapshot(),
+          garment: g,
+          slug: productSlug ?? "",
+          // Видео показываем только после «configured», иначе мелькнёт кадр без вещи
+          onRemote: (remote) => {
+            if (run !== runRef.current || !videoRef.current) return;
+            videoRef.current.srcObject = remote;
+            void videoRef.current.play().catch(() => {});
+          },
+          onLive: () => { if (run === runRef.current) setPhase("live"); },
+          onFail: onSessionError,
+        });
         if (run !== runRef.current) { try { await session.disconnect(); } catch {} return; }
         sessionRef.current = session;
       } else {
@@ -162,12 +183,14 @@ export function TryOnButton({ productName, imageUrl, categorySlug, colorCode, cu
           : /RATE_LIMITED|429/.test(name) ? "limit"
           : /NOT_CONFIGURED|DISABLED|503/.test(name) ? "unavailable"
           : /credit|balance|quota|locked|CREDITS|402|Stale connect/i.test(name) ? (onPhotoFallback ? "credits" : "unavailable")
+          // fal: Decart отказал (например, «Concurrent session limit») — сразу предлагаем примерку по фото
+          : engine === "fal" && onPhotoFallback ? "credits"
           : "generic",
       );
       setPhase("error");
       reportClientError(Object.assign(new Error(`try-on: ${name}`.slice(0, 500)), { digest: "try-on" }));
     }
-  }, [garment, stop, engine, onPhotoFallback]);
+  }, [garment, stop, engine, onPhotoFallback, productSlug]);
 
   // Смена цвета во время примерки — без переподключения
   useEffect(() => {
