@@ -2,12 +2,13 @@ import { prisma } from "@/lib/prisma";
 import { assertSameOrigin, clientIp, jsonError } from "@/lib/request-guard";
 import { rateLimit } from "@/lib/rate-limit";
 import { tryOnPrompt } from "@/features/virtual-try-on/prompt";
+import { fashn, FashnError } from "@/features/virtual-try-on/fashn";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 /**
- * Примерка по фото. С FAL_KEY — FASHN v1.6 через fal.ai ($0.075 за картинку, 5–15 с),
+ * Примерка по фото. С FAL_KEY — FASHN v1.6 «quality» через fal.ai ($0.075 за картинку, 10–25 с),
  * иначе Decart Lucy Image 2 (DECART_API_KEY, ~$0.01 за картинку 480p).
  * Браузер присылает фото покупателя и фото вещи (JPEG), текст задания собирается здесь
  * по товару из БД — чужой промпт через наш ключ отправить нельзя. Фото нигде не сохраняются.
@@ -15,58 +16,28 @@ export const maxDuration = 60;
 const DECART_URL = "https://api.decart.ai/v1/generate/lucy-image-2";
 const MAX_BYTES = 6 * 1024 * 1024;
 const OK_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
-const FASHN_URL = "https://fal.run/fal-ai/fashn/tryon/v1.6";
-const FASHN_CATEGORY: Record<string, "tops" | "bottoms" | "one-pieces"> = {
-  "t-shirts": "tops", tops: "tops", shirts: "tops", hoodies: "tops", sweatshirts: "tops", jackets: "tops",
-  pants: "bottoms", jeans: "bottoms", shorts: "bottoms", skirts: "bottoms",
-  dresses: "one-pieces",
-};
-
 async function dataUri(f: File): Promise<string> {
   return `data:${f.type};base64,${Buffer.from(await f.arrayBuffer()).toString("base64")}`;
 }
 
-/** FASHN v1.6 на fal.ai: фото человека + фото вещи → картинка (JPEG). */
+/** FASHN v1.6 на fal.ai в режиме «quality» (лучшее качество, ~10–25 с): фото человека + фото вещи → JPEG. */
 async function fashnTryOn(falKey: string, person: File, garment: File, categorySlug: string): Promise<Response> {
-  const res = await fetch(FASHN_URL, {
-    method: "POST",
-    headers: { Authorization: `Key ${falKey}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      model_image: await dataUri(person),
-      garment_image: await dataUri(garment),
-      category: FASHN_CATEGORY[categorySlug] ?? "auto",
-      garment_photo_type: "auto",
-      mode: "balanced",
-      output_format: "jpeg",
-      sync_mode: true,
-    }),
-    signal: AbortSignal.timeout(55_000),
-  });
-  if (!res.ok) {
-    const text = (await res.text().catch(() => "")).slice(0, 400);
-    console.error("[try-on photo] fal", res.status, text);
-    if (res.status === 402 || /balance|credit|locked|quota/i.test(text)) return jsonError("CREDITS", 402);
-    if (res.status === 429) return jsonError("RATE_LIMITED", 429);
+  try {
+    const out = await fashn(falKey, {
+      model: await dataUri(person),
+      garment: await dataUri(garment),
+      categorySlug,
+      mode: "quality",
+      timeoutMs: 55_000,
+    });
+    return new Response(new Uint8Array(out.bytes), { headers: { "Content-Type": out.type, "Cache-Control": "no-store" } });
+  } catch (e) {
+    if (!(e instanceof FashnError)) throw e;
+    console.error("[try-on photo] fal", e.status, e.body.slice(0, 400));
+    if (e.status === 402 || /balance|credit|locked|quota/i.test(e.body)) return jsonError("CREDITS", 402);
+    if (e.status === 429) return jsonError("RATE_LIMITED", 429);
     return jsonError("UPSTREAM_ERROR", 502);
   }
-  const data = (await res.json()) as { images?: { url?: string; content_type?: string }[] };
-  const url = data.images?.[0]?.url;
-  if (!url) return jsonError("UPSTREAM_ERROR", 502);
-  let bytes: ArrayBuffer;
-  let type = data.images?.[0]?.content_type || "image/jpeg";
-  const m = /^data:([^;,]+)?(;base64)?,(.*)$/s.exec(url);
-  if (m) {
-    type = m[1] || type;
-    const raw = m[3] ?? "";
-    const buf = m[2] ? Buffer.from(raw, "base64") : Buffer.from(decodeURIComponent(raw));
-    bytes = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer;
-  } else {
-    const img = await fetch(url, { signal: AbortSignal.timeout(20_000) });
-    if (!img.ok) return jsonError("UPSTREAM_ERROR", 502);
-    type = img.headers.get("content-type") || type;
-    bytes = await img.arrayBuffer();
-  }
-  return new Response(bytes, { headers: { "Content-Type": type, "Cache-Control": "no-store" } });
 }
 
 function asImage(v: FormDataEntryValue | null): File | null {
