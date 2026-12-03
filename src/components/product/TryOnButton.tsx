@@ -47,6 +47,7 @@ export function TryOnButton({ productName, productSlug, imageUrl, categorySlug, 
   const [err, setErr] = useState<ErrKey>("generic");
   const [detail, setDetail] = useState("");
   const [left, setLeft] = useState(TRY_ON_MAX_SECONDS);
+  const [slow, setSlow] = useState(false);
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const camRef = useRef<FittedCamera | null>(null);
@@ -192,6 +193,13 @@ export function TryOnButton({ productName, productSlug, imageUrl, categorySlug, 
     }
   }, [garment, stop, engine, onPhotoFallback, productSlug]);
 
+  // Долгое подключение (сервер модели просыпается) — показываем подсказку через 15 с
+  useEffect(() => {
+    if (phase !== "connecting") { setSlow(false); return; }
+    const id = setTimeout(() => setSlow(true), 15_000);
+    return () => clearTimeout(id);
+  }, [phase]);
+
   // Смена цвета во время примерки — без переподключения
   useEffect(() => {
     if (phase !== "live" || !sessionRef.current) return;
@@ -262,6 +270,7 @@ export function TryOnButton({ productName, productSlug, imageUrl, categorySlug, 
                     <>
                       <span className="h-9 w-9 animate-spin rounded-full border-2 border-gold/25 border-t-gold" aria-hidden />
                       <p className="text-sm text-champagne" aria-live="polite">{t("tryOnUi.connecting")}</p>
+                      {slow && <p className="max-w-xs text-xs text-muted">{t("tryOnUi.connectingSlow")}</p>}
                     </>
                   )}
                   {phase === "error" && (

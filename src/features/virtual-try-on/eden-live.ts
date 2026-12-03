@@ -60,7 +60,8 @@ export async function openEdenTryOn(o: EdenOptions): Promise<LiveSession> {
   const session = fal.realtime.open(wma(LIVE_MODEL), {
     receive: ["video"],
     localStream: o.stream,
-    negotiationTimeoutMs: 45_000,
+    // Сервер модели может «просыпаться» 1–2 минуты (fal отвечает 504, прокси повторяет запрос)
+    negotiationTimeoutMs: 150_000,
     onMedia: o.onRemote,
     onData: (raw: unknown) => {
       let m: { type?: string; error?: string; message?: string } = {};
@@ -78,7 +79,7 @@ export async function openEdenTryOn(o: EdenOptions): Promise<LiveSession> {
   });
 
   try {
-    const imageUrl = await anchorP;
+    const [imageUrl] = await Promise.all([anchorP, session.ready]);
     if (closed) throw new Error("closed");
     session.send({ type: "configure", prompt: o.garment.live ?? o.garment.prompt, image_url: imageUrl, enable_prompt_expansion: false });
     await Promise.race([

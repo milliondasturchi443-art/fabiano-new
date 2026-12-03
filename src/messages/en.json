@@ -102,6 +102,7 @@
       "stop": "Stop",
       "close": "Close",
       "connecting": "Connecting…",
+      "connectingSlow": "The AI is getting ready — this can take up to 1–2 minutes. Stay in frame and keep this page open.",
       "secondsLeft": "{n} s",
       "privacy": "Video is not stored and is used only for the try-on (AI).",
       "err": {

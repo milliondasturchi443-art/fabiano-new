@@ -102,6 +102,7 @@
       "stop": "Toʻxtatish",
       "close": "Yopish",
       "connecting": "Ulanmoqda…",
+      "connectingSlow": "AI tayyorlanmoqda — bu 1–2 daqiqagacha choʻzilishi mumkin. Kadrda turing, sahifani yopmang.",
       "secondsLeft": "{n} s",
       "privacy": "Video saqlanmaydi va faqat kiyib koʻrish uchun ishlatiladi (AI).",
       "err": {

@@ -42,18 +42,29 @@ async function handle(req: Request) {
     if (!rateLimit(`tryon-live:${ip}`, 15, 3600).ok || !rateLimit("tryon-live:global", 150, 3600).ok) return jsonError("RATE_LIMITED", 429);
   }
 
+  const isSession = target.hostname === "wma.fal.run" && target.pathname === "/session" && req.method === "POST";
+  const started = Date.now();
   try {
-    const res = await fetch(target, {
-      method: req.method,
-      headers: {
-        Authorization: `Key ${falKey}`,
-        "Content-Type": req.headers.get("content-type") || "application/json",
-        Accept: req.headers.get("accept") || "application/json",
-      },
-      body,
-      signal: AbortSignal.timeout(60_000),
-    });
-    const out = await res.arrayBuffer();
+    let res: Response;
+    let out: ArrayBuffer;
+    for (let attempt = 1; ; attempt++) {
+      res = await fetch(target, {
+        method: req.method,
+        headers: {
+          Authorization: `Key ${falKey}`,
+          "Content-Type": req.headers.get("content-type") || "application/json",
+          Accept: req.headers.get("accept") || "application/json",
+        },
+        body,
+        signal: AbortSignal.any([req.signal, AbortSignal.timeout(90_000)]),
+      });
+      out = await res.arrayBuffer();
+      // Нет свободного сервера модели (cold start) — fal отвечает 502/503/504; пробуем ещё, пока браузер ждёт
+      const busy = [502, 503, 504].includes(res.status);
+      if (!isSession || !busy || req.signal.aborted || Date.now() - started > 100_000) break;
+      console.warn("[try-on live] no runner yet, retry", attempt, res.status);
+      await new Promise((r) => setTimeout(r, 3000));
+    }
     if (!res.ok) console.error("[try-on live] fal", req.method, target.pathname, res.status, new TextDecoder().decode(out).slice(0, 300));
     return new Response(out, { status: res.status, headers: { "Content-Type": res.headers.get("content-type") || "application/json", "Cache-Control": "no-store" } });
   } catch (e) {
