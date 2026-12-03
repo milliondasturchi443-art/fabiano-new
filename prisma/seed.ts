@@ -140,18 +140,25 @@ async function main() {
   if (email && password) {
     if (password.length < 12) throw new Error("Admin initial password must be at least 12 characters");
     const existing = await prisma.user.findUnique({ where: { email } });
-    const admin =
-      existing ??
-      (await prisma.user.create({
-        data: { email, passwordHash: await hash(password, { memoryCost: 19456, timeCost: 2, parallelism: 1 }), firstName: "Admin" },
-      }));
+    // Восстановление доступа: ADMIN_RESET_PASSWORD=1 в Render → при деплое пароль снова = ADMIN_INITIAL_PASSWORD.
+    // После входа флаг нужно убрать, иначе каждый деплой будет сбрасывать пароль.
+    const reset = Boolean(existing) && process.env.ADMIN_RESET_PASSWORD === "1";
+    const admin = reset
+      ? await prisma.user.update({
+          where: { id: existing!.id },
+          data: { passwordHash: await hash(password, { memoryCost: 19456, timeCost: 2, parallelism: 1 }), isActive: true },
+        })
+      : existing ??
+        (await prisma.user.create({
+          data: { email, passwordHash: await hash(password, { memoryCost: 19456, timeCost: 2, parallelism: 1 }), firstName: "Admin" },
+        }));
     const role = await prisma.role.findUniqueOrThrow({ where: { name: "admin" } });
     await prisma.userRole.upsert({
       where: { userId_roleId: { userId: admin.id, roleId: role.id } },
       create: { userId: admin.id, roleId: role.id },
       update: {},
     });
-    console.log(`Admin ready: ${email}${existing ? " (existing, password unchanged)" : " (created)"}`);
+    console.log(`Admin ready: ${email}${reset ? " (password reset to ADMIN_INITIAL_PASSWORD)" : existing ? " (existing, password unchanged)" : " (created)"}`);
   } else {
     console.log("ADMIN_EMAIL / ADMIN_INITIAL_PASSWORD not set — admin user not created.");
   }
