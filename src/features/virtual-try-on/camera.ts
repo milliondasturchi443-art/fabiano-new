@@ -45,6 +45,11 @@ export async function openFittedCamera(size?: { width: number; height: number })
 
   let raf = 0;
   let last = 0;
+  // Первые кадры веб-камеры тёмные (автоэкспозиция), а до первого кадра canvas вообще чёрный —
+  // снимок для образца ждём ~1 с живой картинки
+  let drawn = 0;
+  let markSettled: () => void = () => {};
+  const settled = new Promise<void>((r) => { markSettled = r; });
   const draw = (now: number) => {
     raf = requestAnimationFrame(draw);
     if (now - last < 1000 / FPS || video.readyState < 2) return;
@@ -56,13 +61,17 @@ export async function openFittedCamera(size?: { width: number; height: number })
     if (sw / sh > out) { cw = Math.round(sh * out); cx = Math.round((sw - cw) / 2); }
     else { ch = Math.round(sw / out); cy = Math.round((sh - ch) / 2); }
     ctx.drawImage(video, cx, cy, cw, ch, 0, 0, width, height);
+    if (++drawn === FPS) markSettled();
   };
   raf = requestAnimationFrame(draw);
 
   const stream = canvas.captureStream(FPS);
   return {
     stream,
-    snapshot: (quality = 0.9) => new Promise<Blob>((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error("IMAGE_ENCODE"))), "image/jpeg", quality)),
+    snapshot: async (quality = 0.9) => {
+      await Promise.race([settled, new Promise((r) => setTimeout(r, 4000))]);
+      return new Promise<Blob>((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error("IMAGE_ENCODE"))), "image/jpeg", quality));
+    },
     width,
     height,
     stop: () => {
