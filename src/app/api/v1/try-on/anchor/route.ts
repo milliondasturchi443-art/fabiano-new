@@ -13,7 +13,7 @@ export const maxDuration = 60;
  * Живая примерка, шаг 1: «опорный кадр». Кадр с камеры + фото вещи → FASHN v1.6 (специализированная модель
  * примерки, ~$0.075, ~5–10 с): меняет только одежду, лицо остаётся настоящим — Eden Live держит это лицо в видео.
  * FASHN работает в кадре 2:3, поэтому горизонтальный кадр дополняется полями до 2:3, а результат обрезается обратно.
- * Если FASHN не ответил — запасной вариант FLUX.2 [klein] 9B edit (~5 с, ~$0.01). Фото у нас не сохраняются.
+ * Параллельно считается запасной FLUX.2 [klein] 9B edit (~5 с, ~$0.01) — на случай, если FASHN не успел. Фото у нас не сохраняются.
  */
 /** Eden принимает образец data URI до ~45 КБ (поле до 60000 символов). */
 const ANCHOR_MAX_BYTES = 43_000;
@@ -44,8 +44,8 @@ async function fashnAnchor(falKey: string, frame: Buffer, garmentUri: string, ca
     model: `data:image/jpeg;base64,${padded.toString("base64")}`,
     garment: garmentUri,
     categorySlug,
-    mode: "balanced",
-    timeoutMs: 30_000,
+    mode: "performance",
+    timeoutMs: 25_000,
   });
   const meta = await sharp(out.bytes).metadata();
   const k = (meta.width ?? pw) / pw;
@@ -66,6 +66,33 @@ function asImage(v: FormDataEntryValue | null): File | null {
 }
 async function dataUri(f: File): Promise<string> {
   return `data:${f.type};base64,${Buffer.from(await f.arrayBuffer()).toString("base64")}`;
+}
+
+/** Запасной образец: FLUX.2 [klein] 9B edit — ссылка на картинку fal CDN. Ошибки: CREDITS / RATE_LIMITED / UPSTREAM_ERROR. */
+async function fluxAnchor(falKey: string, frame: Buffer, garmentUri: string, prompt: string, width: number, height: number): Promise<string> {
+  const res = await fetch(EDIT_URL, {
+    method: "POST",
+    headers: { Authorization: `Key ${falKey}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      prompt,
+      image_urls: [`data:image/jpeg;base64,${frame.toString("base64")}`, garmentUri],
+      image_size: { width, height },
+      num_images: 1,
+      output_format: "jpeg",
+    }),
+    signal: AbortSignal.timeout(50_000),
+  });
+  if (!res.ok) {
+    const text = (await res.text().catch(() => "")).slice(0, 400);
+    console.error("[try-on anchor] fal", res.status, text);
+    if (res.status === 402 || /balance|credit|locked|quota/i.test(text)) throw new Error("CREDITS");
+    if (res.status === 429) throw new Error("RATE_LIMITED");
+    throw new Error("UPSTREAM_ERROR");
+  }
+  const data = (await res.json()) as { images?: { url?: string }[] };
+  const url = data.images?.[0]?.url;
+  if (!url || !/^https:\/\//.test(url)) throw new Error("UPSTREAM_ERROR");
+  return url;
 }
 
 export async function POST(req: Request) {
@@ -96,41 +123,26 @@ export async function POST(req: Request) {
   if (!product || product.status !== "ACTIVE") return jsonError("NOT_FOUND", 404);
 
   const garmentUri = await dataUri(garment);
+  const frameBuf = Buffer.from(await frame.arrayBuffer());
+  // FASHN (лицо не трогает) и FLUX.2 (быстрый запасной) — параллельно: берём FASHN, если он успел
+  const fluxP = fluxAnchor(falKey, frameBuf, garmentUri, anchorPrompt(product.category.slug, color, product.tryOnPrompt), width, height);
+  fluxP.catch(() => {});
   try {
-    const url = await fashnAnchor(falKey, Buffer.from(await frame.arrayBuffer()), garmentUri, product.category.slug, width, height);
-    return NextResponse.json({ url }, { headers: { "Cache-Control": "no-store" } });
+    const url = await fashnAnchor(falKey, frameBuf, garmentUri, product.category.slug, width, height);
+    return NextResponse.json({ url, model: "fashn" }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     const body = e instanceof FashnError ? e.body : "";
-    console.warn("[try-on anchor] FASHN failed, fallback to FLUX.2", e instanceof FashnError ? e.status : "", e instanceof Error ? e.message.slice(0, 200) : e);
+    console.warn("[try-on anchor] FASHN failed, using FLUX.2", e instanceof FashnError ? e.status : "", e instanceof Error ? e.message.slice(0, 200) : e);
     if (e instanceof FashnError && (e.status === 402 || /balance|credit|locked|quota/i.test(body))) return jsonError("CREDITS", 402);
   }
-
   try {
-    const res = await fetch(EDIT_URL, {
-      method: "POST",
-      headers: { Authorization: `Key ${falKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        prompt: anchorPrompt(product.category.slug, color, product.tryOnPrompt),
-        image_urls: [await dataUri(frame), garmentUri],
-        image_size: { width, height },
-        num_images: 1,
-        output_format: "jpeg",
-      }),
-      signal: AbortSignal.timeout(50_000),
-    });
-    if (!res.ok) {
-      const text = (await res.text().catch(() => "")).slice(0, 400);
-      console.error("[try-on anchor] fal", res.status, text);
-      if (res.status === 402 || /balance|credit|locked|quota/i.test(text)) return jsonError("CREDITS", 402);
-      if (res.status === 429) return jsonError("RATE_LIMITED", 429);
-      return jsonError("UPSTREAM_ERROR", 502);
-    }
-    const data = (await res.json()) as { images?: { url?: string }[] };
-    const url = data.images?.[0]?.url;
-    if (!url || !/^https:\/\//.test(url)) return jsonError("UPSTREAM_ERROR", 502);
-    return NextResponse.json({ url }, { headers: { "Cache-Control": "no-store" } });
+    const url = await fluxP;
+    return NextResponse.json({ url, model: "flux" }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
-    console.error("[try-on anchor] failed", e instanceof Error ? e.message : e);
+    const code = e instanceof Error ? e.message : "UPSTREAM_ERROR";
+    console.error("[try-on anchor] FLUX.2 failed", code);
+    if (code === "CREDITS") return jsonError("CREDITS", 402);
+    if (code === "RATE_LIMITED") return jsonError("RATE_LIMITED", 429);
     return jsonError(e instanceof Error && e.name === "TimeoutError" ? "TIMEOUT" : "UPSTREAM_ERROR", 504);
   }
 }

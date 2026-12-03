@@ -147,7 +147,7 @@ export function TryOnButton({ productName, productSlug, imageUrl, categorySlug, 
         if (run !== runRef.current) return;
         const session = await openEdenTryOn({
           stream,
-          snapshot: () => cam.snapshot(),
+          snapshot: (q) => cam.snapshot(q),
           garment: g,
           slug: productSlug ?? "",
           // Видео показываем только после «configured», иначе мелькнёт кадр без вещи
