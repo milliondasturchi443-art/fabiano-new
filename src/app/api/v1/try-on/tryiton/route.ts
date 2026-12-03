@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { assertSameOrigin, clientIp, jsonError } from "@/lib/request-guard";
 import { rateLimit } from "@/lib/rate-limit";
-import { TRY_ON_MAX_SECONDS } from "@/features/virtual-try-on/adapter";
+import { TRYITON_MAX_SECONDS } from "@/features/virtual-try-on/adapter";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -73,7 +73,7 @@ export async function POST(req: Request) {
     const garmentId = prep.data.garment?.id;
     if (!prep.res.ok || !garmentId) return fail("garments", prep.res.status, prep.data);
 
-    const body = { garment_id: garmentId, max_seconds: TRY_ON_MAX_SECONDS, end_user_id: uid, allowed_origin: origin };
+    const body = { garment_id: garmentId, max_seconds: TRYITON_MAX_SECONDS, end_user_id: uid, allowed_origin: origin };
     let start = await call("/live/sessions", key, body);
     // 409 LiveSessionActive: прошлый сеанс этого покупателя ещё закрывается — документация советует повторить один раз
     if (start.res.status === 409) {

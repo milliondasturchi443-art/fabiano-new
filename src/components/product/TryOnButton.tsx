@@ -3,7 +3,7 @@
 import { createPortal } from "react-dom";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { fetchTryOnToken, isTryOnSupported, LIVE_SIZE, TRY_ON_MAX_SECONDS, TRY_ON_MODEL } from "@/features/virtual-try-on/adapter";
+import { fetchTryOnToken, isTryOnSupported, LIVE_SIZE, TRY_ON_MAX_SECONDS, TRY_ON_MODEL, TRYITON_MAX_SECONDS } from "@/features/virtual-try-on/adapter";
 import { livePrompt, tryOnPrompt } from "@/features/virtual-try-on/prompt";
 import { openFittedCamera, type FittedCamera } from "@/features/virtual-try-on/camera";
 import { openEdenTryOn } from "@/features/virtual-try-on/eden-live";
@@ -61,7 +61,8 @@ export function TryOnButton({ productName, productSlug, imageUrl, categorySlug, 
   const [phase, setPhase] = useState<Phase>("closed");
   const [err, setErr] = useState<ErrKey>("generic");
   const [detail, setDetail] = useState("");
-  const [left, setLeft] = useState(TRY_ON_MAX_SECONDS);
+  const maxSeconds = engine === "tryiton" ? TRYITON_MAX_SECONDS : TRY_ON_MAX_SECONDS;
+  const [left, setLeft] = useState(maxSeconds);
   const [slow, setSlow] = useState(false);
 
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -118,7 +119,7 @@ export function TryOnButton({ productName, productSlug, imageUrl, categorySlug, 
     if (!isTryOnSupported()) { setErr("unsupported"); setPhase("error"); return; }
     const run = ++runRef.current;
     setPhase("connecting");
-    setLeft(TRY_ON_MAX_SECONDS);
+    setLeft(maxSeconds);
     try {
       const cam = await openFittedCamera(engine === "fal" ? LIVE_SIZE : undefined);
       if (run !== runRef.current) { cam.stop(); return; }
@@ -240,7 +241,7 @@ export function TryOnButton({ productName, productSlug, imageUrl, categorySlug, 
       setPhase("error");
       reportClientError(Object.assign(new Error(`try-on: ${name}`.slice(0, 500)), { digest: "try-on" }));
     }
-  }, [garment, stop, engine, onPhotoFallback, productSlug]);
+  }, [garment, stop, engine, onPhotoFallback, productSlug, maxSeconds]);
 
   // Долгое подключение (сервер модели просыпается) — показываем подсказку через 15 с
   useEffect(() => {

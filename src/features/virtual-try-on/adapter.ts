@@ -11,6 +11,8 @@
 export const TRY_ON_MODEL = "lucy-vton-latest";
 /** Ограничение длительности одной сессии (оплата посекундная: 60 с ≈ $1.20). */
 export const TRY_ON_MAX_SECONDS = 60;
+/** TryItOn: 1 кредит = 2 с; 20 с = 10 кредитов — тариф Plus (50 кредитов) даёт ~5 показов. */
+export const TRYITON_MAX_SECONDS = 20;
 
 /**
  * Живая примерка через fal.ai без Decart: Eden Live 14B (VAST) — видео в реальном времени по образцу,
