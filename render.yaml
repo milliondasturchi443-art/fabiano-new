@@ -61,3 +61,5 @@ services:
         generateValue: true
       - key: DECART_API_KEY # живая примерка Decart Lucy V-TON (platform.decart.ai)
         sync: false
+      - key: FAL_KEY # живая примерка Decart Lucy через fal.ai (fal.ai → API Keys)
+        sync: false

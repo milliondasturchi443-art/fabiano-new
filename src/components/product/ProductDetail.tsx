@@ -18,7 +18,7 @@ import { ArTryOnButton } from "./ArTryOnButton";
 import { arSlotFor } from "@/features/virtual-try-on/ar-fit";
 import { WishlistButton } from "./WishlistButton";
 
-export function ProductDetail({ product, requestedColor, tryOn, aiPhoto, anywear, deliveryNote }: { product: Product; requestedColor?: string | null; tryOn: "ar" | "photo" | "live" | null; aiPhoto?: boolean; anywear?: boolean; deliveryNote?: string | null }) {
+export function ProductDetail({ product, requestedColor, tryOn, aiPhoto, anywear, deliveryNote }: { product: Product; requestedColor?: string | null; tryOn: "ar" | "photo" | "live" | "fal" | null; aiPhoto?: boolean; anywear?: boolean; deliveryNote?: string | null }) {
   const t = useTranslations("product");
   const tc = useTranslations("cart");
   const locale = useLocale() as AppLocale;
@@ -215,6 +215,16 @@ export function ProductDetail({ product, requestedColor, tryOn, aiPhoto, anywear
           {tryOn === "live" && (product.tryOnAsset.url ?? images[0]?.url) && (
             <TryOnButton
               onPhotoFallback={() => setPhotoSignal((n) => n + 1)}
+              productName={product.name}
+              imageUrl={(product.tryOnAsset.url ?? images[0]?.url)!}
+              categorySlug={product.category.slug}
+              colorCode={color}
+              customPrompt={product.tryOnAsset.prompt}
+            />
+          )}
+          {tryOn === "fal" && (product.tryOnAsset.url ?? images[0]?.url) && (
+            <TryOnButton
+              engine="fal"
               productName={product.name}
               imageUrl={(product.tryOnAsset.url ?? images[0]?.url)!}
               categorySlug={product.category.slug}

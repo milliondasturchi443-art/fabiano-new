@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { fetchTryOnToken, isTryOnSupported, TRY_ON_MAX_SECONDS, TRY_ON_MODEL } from "@/features/virtual-try-on/adapter";
 import { tryOnPrompt } from "@/features/virtual-try-on/prompt";
 import { openFittedCamera, type FittedCamera } from "@/features/virtual-try-on/camera";
+import { openFalTryOn } from "@/features/virtual-try-on/fal-live";
 import { reportClientError } from "@/lib/client-error";
 
 /** Минимальный контракт @decartai/sdk, который мы используем (см. docs.platform.decart.ai). */
@@ -34,9 +35,11 @@ interface Props {
   customPrompt?: string | null;
   /** Если живой режим не подключился — предложить примерку по фото. */
   onPhotoFallback?: () => void;
+  /** "decart" — напрямую через Decart (DECART_API_KEY), "fal" — та же модель через fal.ai (FAL_KEY). */
+  engine?: "decart" | "fal";
 }
 
-export function TryOnButton({ productName, imageUrl, categorySlug, colorCode, customPrompt, onPhotoFallback }: Props) {
+export function TryOnButton({ productName, imageUrl, categorySlug, colorCode, customPrompt, onPhotoFallback, engine = "decart" }: Props) {
   const t = useTranslations("product");
   const [phase, setPhase] = useState<Phase>("closed");
   const [err, setErr] = useState<ErrKey>("generic");
@@ -57,7 +60,7 @@ export function TryOnButton({ productName, imageUrl, categorySlug, colorCode, cu
     });
     // Как в примере Decart: JPEG на белом фоне, не больше 1024px (WebP модель может не принять)
     const bmp = await createImageBitmap(src);
-    const k = Math.min(1, 1024 / Math.max(bmp.width, bmp.height));
+    const k = Math.max(512 / Math.min(bmp.width, bmp.height), Math.min(1, 1024 / Math.max(bmp.width, bmp.height)));
     const c = document.createElement("canvas");
     c.width = Math.round(bmp.width * k) || 512;
     c.height = Math.round(bmp.height * k) || 512;
@@ -93,43 +96,55 @@ export function TryOnButton({ productName, imageUrl, categorySlug, colorCode, cu
     setPhase("connecting");
     setLeft(TRY_ON_MAX_SECONDS);
     try {
-      const sdk = (await import("@decartai/sdk")) as unknown as DecartSdk;
-      const model = sdk.models.realtime(TRY_ON_MODEL);
       const cam = await openFittedCamera();
       if (run !== runRef.current) { cam.stop(); return; }
       camRef.current = cam;
       setFrame({ w: cam.width, h: cam.height });
       const stream = cam.stream;
-
-      const apiKey = await fetchTryOnToken();
-      if (run !== runRef.current) return;
-      const client = sdk.createDecartClient({ apiKey });
-      const session = await client.realtime.connect(stream, {
-        model,
-        onRemoteStream: (remote) => {
-          if (videoRef.current) {
-            videoRef.current.srcObject = remote;
-            void videoRef.current.play().catch(() => {});
-          }
-          setPhase("live");
-        },
-      });
-      if (run !== runRef.current) { try { await session.disconnect(); } catch {} return; }
-      sessionRef.current = session;
-      session.on?.("error", (err) => {
+      const onRemoteStream = (remote: MediaStream) => {
         if (run !== runRef.current) return;
-        const m = err instanceof Error ? err.message : typeof err === "object" ? JSON.stringify(err) : String(err);
+        if (videoRef.current) {
+          videoRef.current.srcObject = remote;
+          void videoRef.current.play().catch(() => {});
+        }
+        setPhase("live");
+      };
+      const onSessionError = (m: string) => {
+        if (run !== runRef.current) return;
         reportClientError(Object.assign(new Error(`try-on session: ${m}`.slice(0, 500)), { digest: "try-on" }));
         void stop();
         setDetail(m.slice(0, 160));
-        setErr(/credit|balance|quota/i.test(m) ? "credits" : "generic");
+        setErr(/credit|balance|quota|locked/i.test(m) ? (onPhotoFallback ? "credits" : "unavailable") : "generic");
         setPhase("error");
-      });
-      session.on?.("connectionChange", (state) => {
+      };
+
+      if (engine === "fal") {
+        const g = await garment();
         if (run !== runRef.current) return;
-        if (state === "disconnected" && sessionRef.current) { void stop(); setPhase("intro"); }
-      });
-      await session.set(await garment());
+        const session = await openFalTryOn({ stream, garment: g, onRemote: onRemoteStream, onFail: onSessionError });
+        if (run !== runRef.current) { try { await session.disconnect(); } catch {} return; }
+        sessionRef.current = session;
+      } else {
+        const sdk = (await import("@decartai/sdk")) as unknown as DecartSdk;
+        const model = sdk.models.realtime(TRY_ON_MODEL);
+        const apiKey = await fetchTryOnToken();
+        if (run !== runRef.current) return;
+        const client = sdk.createDecartClient({ apiKey });
+        const session = await client.realtime.connect(stream, {
+          model,
+          onRemoteStream,
+        });
+        if (run !== runRef.current) { try { await session.disconnect(); } catch {} return; }
+        sessionRef.current = session;
+        session.on?.("error", (err) => {
+          onSessionError(err instanceof Error ? err.message : typeof err === "object" ? JSON.stringify(err) : String(err));
+        });
+        session.on?.("connectionChange", (state) => {
+          if (run !== runRef.current) return;
+          if (state === "disconnected" && sessionRef.current) { void stop(); setPhase("intro"); }
+        });
+        await session.set(await garment());
+      }
 
       timerRef.current = setInterval(() => {
         setLeft((n) => {
@@ -146,13 +161,13 @@ export function TryOnButton({ productName, imageUrl, categorySlug, colorCode, cu
         /NotAllowed|Permission|NotFound|NotReadable|Overconstrained/i.test(name) ? "camera"
           : /RATE_LIMITED|429/.test(name) ? "limit"
           : /NOT_CONFIGURED|DISABLED|503/.test(name) ? "unavailable"
-          : /credit|balance|quota|Stale connect/i.test(name) ? "credits"
+          : /credit|balance|quota|locked|CREDITS|402|Stale connect/i.test(name) ? (onPhotoFallback ? "credits" : "unavailable")
           : "generic",
       );
       setPhase("error");
       reportClientError(Object.assign(new Error(`try-on: ${name}`.slice(0, 500)), { digest: "try-on" }));
     }
-  }, [garment, stop]);
+  }, [garment, stop, engine, onPhotoFallback]);
 
   // Смена цвета во время примерки — без переподключения
   useEffect(() => {
