@@ -18,7 +18,7 @@ export interface FittedCamera {
 
 const FPS = 24;
 
-/** size — фиксированный кадр (Eden Live принимает только 1280×704); без него — 1280×720 или 720×1280. */
+/** size — фиксированный кадр (Eden Live 14B принимает только 832×480); без него — 1280×720 или 720×1280. */
 export async function openFittedCamera(size?: { width: number; height: number }): Promise<FittedCamera> {
   const cam = await navigator.mediaDevices.getUserMedia({
     audio: false,

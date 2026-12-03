@@ -13,12 +13,12 @@ export const TRY_ON_MODEL = "lucy-vton-latest";
 export const TRY_ON_MAX_SECONDS = 60;
 
 /**
- * Живая примерка через fal.ai без Decart: Eden Live 5B (VAST) — видео в реальном времени по образцу,
- * $0.0035/с. Образец — кадр с камеры, на который FLUX.2 заранее «надел» вещь (/api/v1/try-on/anchor).
+ * Живая примерка через fal.ai без Decart: Eden Live 14B (VAST) — видео в реальном времени по образцу,
+ * $0.01/с (старшая модель; 5B заметно искажала лицо). Образец — кадр с камеры, на который FLUX.2 заранее «надел» вещь (/api/v1/try-on/anchor).
  */
-export const LIVE_MODEL = "vast/eden-live-5b-video";
-/** Eden Live принимает кадр ровно 1280×704. */
-export const LIVE_SIZE = { width: 1280, height: 704 } as const;
+export const LIVE_MODEL = "vast/eden-live-14b-video";
+/** Eden Live 14B принимает кадр ровно 832×480 (16 к/с). */
+export const LIVE_SIZE = { width: 832, height: 480 } as const;
 
 export function isTryOnSupported(): boolean {
   return typeof window !== "undefined"

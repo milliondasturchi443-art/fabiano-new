@@ -1,5 +1,5 @@
 /**
- * Живая примерка через fal.ai: Eden Live 5B (VAST), WebRTC через WMA-мост fal.
+ * Живая примерка через fal.ai: Eden Live 14B (VAST), WebRTC через WMA-мост fal.
  *
  * 1. Кадр с камеры + фото вещи → /api/v1/try-on/anchor → FLUX.2 «надевает» вещь (≈5 с) → ссылка на картинку.
  * 2. fal.realtime.open(wma(...)) с камерой; запросы к fal идут через наш прокси /api/v1/try-on/live (ключ там).
