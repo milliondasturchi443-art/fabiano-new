@@ -134,13 +134,14 @@ export async function isAnywearActive(): Promise<boolean> {
   return s?.tryOnProvider === "anywear";
 }
 
-export type TryOnMode = "ar" | "photo" | "live" | "fal";
+export type TryOnMode = "ar" | "photo" | "live" | "fal" | "tryiton";
 
 /**
  * Какая своя кнопка примерки показывается под «Hozir sotib olish»:
  * "ar" — своя бесплатная AR вживую + AI-фото, "photo" — только по фото (Decart Lucy Image 2, ~$0.01),
  * "live" — живое видео Decart Lucy V-TON ($0.02/с), "fal" — та же живая модель через fal.ai (FAL_KEY, $0.02/с).
- * В настройках: "ar" | "photo" | "decart" | "fal" | "anywear" | "off".
+ * "tryiton" — живое видео Decart Lucy VTON через TryItOn (TRYITON_API_KEY, 1 кредит = 2 с).
+ * В настройках: "ar" | "photo" | "decart" | "fal" | "tryiton" | "anywear" | "off".
  */
 export async function isTryOnEnabledFor(product: ProductDetail): Promise<TryOnMode | null> {
   if (product.images.length === 0) return null;
@@ -150,6 +151,7 @@ export async function isTryOnEnabledFor(product: ProductDetail): Promise<TryOnMo
   // AR работает без ключа (AI-фото рядом показывается только с ключом — см. ProductDetail)
   if (provider === "ar" || provider === "anywear") return "ar";
   if (provider === "fal") return process.env.FAL_KEY ? "fal" : null;
+  if (provider === "tryiton") return process.env.TRYITON_API_KEY ? "tryiton" : null;
   if (provider === "photo") return process.env.FAL_KEY || process.env.DECART_API_KEY ? "photo" : null;
   return process.env.DECART_API_KEY ? "live" : null;
 }

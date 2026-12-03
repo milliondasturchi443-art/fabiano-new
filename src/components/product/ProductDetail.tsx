@@ -18,7 +18,7 @@ import { ArTryOnButton } from "./ArTryOnButton";
 import { arSlotFor } from "@/features/virtual-try-on/ar-fit";
 import { WishlistButton } from "./WishlistButton";
 
-export function ProductDetail({ product, requestedColor, tryOn, aiPhoto, anywear, deliveryNote }: { product: Product; requestedColor?: string | null; tryOn: "ar" | "photo" | "live" | "fal" | null; aiPhoto?: boolean; anywear?: boolean; deliveryNote?: string | null }) {
+export function ProductDetail({ product, requestedColor, tryOn, aiPhoto, anywear, deliveryNote }: { product: Product; requestedColor?: string | null; tryOn: "ar" | "photo" | "live" | "fal" | "tryiton" | null; aiPhoto?: boolean; anywear?: boolean; deliveryNote?: string | null }) {
   const t = useTranslations("product");
   const tc = useTranslations("cart");
   const locale = useLocale() as AppLocale;
@@ -222,7 +222,7 @@ export function ProductDetail({ product, requestedColor, tryOn, aiPhoto, anywear
               customPrompt={product.tryOnAsset.prompt}
             />
           )}
-          {tryOn === "fal" && (product.tryOnAsset.url ?? images[0]?.url) && (
+          {(tryOn === "fal" || tryOn === "tryiton") && (product.tryOnAsset.url ?? images[0]?.url) && (
             <PhotoTryOnButton
               hideTrigger
               openSignal={photoSignal}
@@ -232,9 +232,9 @@ export function ProductDetail({ product, requestedColor, tryOn, aiPhoto, anywear
               colorCode={color}
             />
           )}
-          {tryOn === "fal" && (product.tryOnAsset.url ?? images[0]?.url) && (
+          {(tryOn === "fal" || tryOn === "tryiton") && (product.tryOnAsset.url ?? images[0]?.url) && (
             <TryOnButton
-              engine="fal"
+              engine={tryOn}
               productSlug={product.slug}
               onPhotoFallback={() => setPhotoSignal((n) => n + 1)}
               productName={product.name}

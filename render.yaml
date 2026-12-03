@@ -63,3 +63,5 @@ services:
         sync: false
       - key: FAL_KEY # живая примерка Decart Lucy через fal.ai (fal.ai → API Keys)
         sync: false
+      - key: TRYITON_API_KEY # живая примерка через TryItOn (tryiton.now → Developer API → API Keys)
+        sync: false

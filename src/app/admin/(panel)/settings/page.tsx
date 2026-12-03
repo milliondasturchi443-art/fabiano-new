@@ -32,6 +32,7 @@ export default async function AdminSettings() {
   const clickReady = Boolean(process.env.CLICK_SERVICE_ID && process.env.CLICK_SECRET_KEY);
   const decartReady = Boolean(process.env.DECART_API_KEY);
   const falReady = Boolean(process.env.FAL_KEY);
+  const tryitonReady = Boolean(process.env.TRYITON_API_KEY);
   const anywearOk = process.env.ANYWEAR_ENABLED === "1";
   const canOrder = Boolean(cod?.isEnabled || payme?.isEnabled || click?.isEnabled) && deliveries.some((d) => d.isEnabled);
   const n = (v: { toString(): string } | null | undefined) => (v && Number(v) > 0 ? String(Math.round(Number(v))) : "");
@@ -90,6 +91,7 @@ export default async function AdminSettings() {
           { v: "ar", t: "Jonli AR + AI surat (tavsiya etiladi)", d: "Bepul jonli kiyib koʻrish: kiyim kamerada tanaga «yopishib» harakatlanadi (telefonning oʻzida ishlaydi, toʻlov yoʻq). Oyoq kiyim va aksessuarlarda — faqat AI surat. Yonida «Kiyib koʻrish (AI)» — realistik surat, ≈ $0.01. Har bir mahsulot uchun birinchi ochilishda kiyim fondan bir marta ajratiladi (≈ $0.02)." },
           { v: "photo", t: "Faqat surat orqali (AI)", d: falReady ? "Xaridor surat oladi yoki yuklaydi — 5–20 soniyada oʻsha kiyimda koʻrinadi. fal.ai (FASHN) hisobidan, 1 ta urinish ≈ $0.075. Bir kishiga kuniga 20 tagacha." : decartReady ? "Xaridor surat oladi yoki yuklaydi — 10–20 soniyada oʻsha kiyimda koʻrinadi. Decart kalitingizdan, 1 ta urinish ≈ $0.01. Bir kishiga kuniga 20 tagacha." : "Ishlashi uchun Render → Environment’ga FAL_KEY qoʻshing." },
           { v: "decart", t: "Jonli video", d: decartReady ? "Kamera orqali real vaqtda. Decart kalitingizdan, soniyasiga ~$0.02 (30 soniya ≈ $0.60). Seans 60 soniyagacha." : "Ishlashi uchun Render → Environment’ga DECART_API_KEY qoʻshing." },
+          { v: "tryiton", t: "Jonli video (TryItOn)", d: tryitonReady ? "Kamera orqali real vaqtda — Decart Lucy VTON (TryItOn orqali): faqat kiyim almashadi, yuz oʻzgarmaydi. TryItOn kreditlaridan: 1 kredit = 2 soniya (60 soniyalik seans = 30 kredit). Ulanmasa — surat orqali kiyib koʻrish taklif qilinadi (FASHN)." : "Ishlashi uchun Render → Environment’ga TRYITON_API_KEY qoʻshing (tryiton.now → Developer API → API Keys)." },
           { v: "fal", t: "Jonli video (fal.ai)", d: falReady ? "Kamera orqali real vaqtda (Eden Live 14B, fal.ai): boshida AI kiyimni kadrga kiydiradi (≈5 s, ≈ $0.01), soʻng video shu kiyimda davom etadi. Soniyasiga ~$0.01 (60 soniyalik seans ≈ $0.60). Ulanmasa — surat orqali kiyib koʻrish taklif qilinadi (FASHN, ≈ $0.075). Kompyuterda (gorizontal kamera) eng yaxshi ishlaydi." : "Ishlashi uchun Render → Environment’ga FAL_KEY qoʻshing (fal.ai → API Keys)." },
           { v: "anywear", t: "Anywear vidjeti", d: anywearOk ? "Anywear’ning suzuvchi oynasi (chap pastda)." : "Faqat doʻkon anywear.decart.ai/business’da roʻyxatdan oʻtgach ishlaydi. Hozircha tanlansa ham, saytda oʻz tugmamiz koʻrinadi." },
           { v: "off", t: "Oʻchirilgan", d: "Saytda kiyib koʻrish koʻrinmaydi." },
@@ -102,7 +104,7 @@ export default async function AdminSettings() {
                 <b>{o.t} {active && <span className="st s3" style={{ marginLeft: 6 }}>yoqilgan</span>}</b>
                 <span className="d">{o.d}</span>
               </div>
-              <button type="submit" className={`sw ${active ? "on" : ""}`} disabled={!active && ((o.v === "decart" && !decartReady) || (o.v === "photo" && !decartReady && !falReady) || (o.v === "fal" && !falReady))} aria-label={`${o.t} — yoqish`} />
+              <button type="submit" className={`sw ${active ? "on" : ""}`} disabled={!active && ((o.v === "decart" && !decartReady) || (o.v === "photo" && !decartReady && !falReady) || (o.v === "fal" && !falReady) || (o.v === "tryiton" && !tryitonReady))} aria-label={`${o.t} — yoqish`} />
             </form>
           );
         })}

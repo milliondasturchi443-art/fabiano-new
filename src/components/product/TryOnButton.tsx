@@ -38,8 +38,22 @@ interface Props {
   customPrompt?: string | null;
   /** Если живой режим не подключился — предложить примерку по фото. */
   onPhotoFallback?: () => void;
-  /** "decart" — Decart Lucy напрямую (DECART_API_KEY), "fal" — Eden Live через fal.ai (FAL_KEY). */
-  engine?: "decart" | "fal";
+  /**
+   * "decart" — Decart Lucy напрямую (DECART_API_KEY), "fal" — Eden Live через fal.ai (FAL_KEY),
+   * "tryiton" — Decart Lucy VTON через TryItOn (TRYITON_API_KEY).
+   */
+  engine?: "decart" | "fal" | "tryiton";
+}
+
+/** Постоянный id браузера для TryItOn: новый запуск закрывает прошлый сеанс этого же покупателя. */
+function tryOnUid(): string {
+  try {
+    let id = localStorage.getItem("fb-tryon-uid");
+    if (!id) { id = `u-${crypto.randomUUID()}`; localStorage.setItem("fb-tryon-uid", id); }
+    return id;
+  } catch {
+    return "";
+  }
 }
 
 export function TryOnButton({ productName, productSlug, imageUrl, categorySlug, colorCode, customPrompt, onPhotoFallback, engine = "decart" }: Props) {
@@ -147,6 +161,40 @@ export function TryOnButton({ productName, productSlug, imageUrl, categorySlug, 
         });
         if (run !== runRef.current) { try { await session.disconnect(); } catch {} return; }
         sessionRef.current = session;
+      } else if (engine === "tryiton") {
+        const g = await garment();
+        if (run !== runRef.current) return;
+        const fd = new FormData();
+        fd.set("garment", g.image, "garment.jpg");
+        fd.set("slug", productSlug ?? "");
+        fd.set("uid", tryOnUid());
+        const [res, sdk] = await Promise.all([
+          fetch("/api/v1/try-on/tryiton", { method: "POST", body: fd, cache: "no-store" }),
+          import("tryiton-live"),
+        ]);
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(`${data.error ?? `HTTP_${res.status}`}${data.detail ? `:${data.detail}` : ""}`);
+        if (run !== runRef.current) return;
+        let up = false;
+        const live = await sdk.connectLiveTryOn(data, {
+          camera: stream,
+          connectTimeoutMs: 30_000,
+          onStream: (remote) => {
+            if (run !== runRef.current || !videoRef.current) return;
+            videoRef.current.srcObject = remote;
+            void videoRef.current.play().catch(() => {});
+          },
+          // Сеанс закончился сам (время, кредиты, вкладку свернули, обрыв) — после подключения
+          onEnd: ({ reason, error }) => {
+            if (!up || run !== runRef.current || reason === "user") return;
+            if (error) onSessionError(`${reason}: ${error.message}`);
+            else { void stop(); setPhase("intro"); }
+          },
+        });
+        if (run !== runRef.current) { void live.end("user"); return; }
+        up = true;
+        sessionRef.current = { set: () => undefined, disconnect: () => live.end("user") };
+        setPhase("live");
       } else {
         const sdk = (await import("@decartai/sdk")) as unknown as DecartSdk;
         const model = sdk.models.realtime(TRY_ON_MODEL);
@@ -185,8 +233,8 @@ export function TryOnButton({ productName, productSlug, imageUrl, categorySlug, 
           : /RATE_LIMITED|429/.test(name) ? "limit"
           : /NOT_CONFIGURED|DISABLED|503/.test(name) ? "unavailable"
           : /credit|balance|quota|locked|CREDITS|402|Stale connect/i.test(name) ? (onPhotoFallback ? "credits" : "unavailable")
-          // fal: Decart отказал (например, «Concurrent session limit») — сразу предлагаем примерку по фото
-          : engine === "fal" && onPhotoFallback ? "credits"
+          // fal/TryItOn: модель не подключилась (занято, обрыв) — сразу предлагаем примерку по фото
+          : engine !== "decart" && onPhotoFallback ? "credits"
           : "generic",
       );
       setPhase("error");
