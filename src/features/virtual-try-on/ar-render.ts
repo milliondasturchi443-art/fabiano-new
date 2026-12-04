@@ -164,7 +164,10 @@ export type TopSlot = "top" | "outer" | "dress";
  * null — плеч не видно.
  */
 export function fitTop(m: GarmentModel, slot: TopSlot, pts: Pt[], out?: Float32Array, view?: { w: number; h: number }): Fit | null {
-  const pl = pts[R_SH], pr = pts[L_SH]; // экран: левое/правое плечо
+  // Экранные стороны берём по x, а не по индексу: видео зеркальное, и «правое плечо» MediaPipe оказывается справа на экране
+  const flip = (pts[R_SH]?.x ?? 0) > (pts[L_SH]?.x ?? 0);
+  const side = (r: number, l: number) => (flip ? l : r);
+  const pl = pts[side(R_SH, L_SH)], pr = pts[side(L_SH, R_SH)]; // экран: левое/правое плечо
   if (!seen(pl, 0.65) || !seen(pr, 0.65)) return null;
   const sw = len(pr.x - pl.x, pr.y - pl.y);
   if (sw < 10) return null;
@@ -177,7 +180,7 @@ export function fitTop(m: GarmentModel, slot: TopSlot, pts: Pt[], out?: Float32A
   if (Math.abs(uy) > 0.6 || ux < 0.2) return null;
   // «Вниз» по телу: перпендикуляр к плечам, с наклоном к бёдрам, если они видны
   let vx = -uy, vy = ux;
-  const hl = pts[R_HIP], hr = pts[L_HIP];
+  const hl = pts[side(R_HIP, L_HIP)], hr = pts[side(L_HIP, R_HIP)];
   if (seen(hl, 0.45) && seen(hr, 0.45)) {
     const tx = (hl.x + hr.x) / 2 - (pl.x + pr.x) / 2, ty = (hl.y + hr.y) / 2 - (pl.y + pr.y) / 2;
     const tl = len(tx, ty);
@@ -210,8 +213,8 @@ export function fitTop(m: GarmentModel, slot: TopSlot, pts: Pt[], out?: Float32A
     // Ткань следует за рукой мягко и в пределах ~35°: дальше сетка тянется заметно
     return Math.max(-0.6, Math.min(0.6, ang * 0.85));
   };
-  const angL = armAngle(pl, pts[R_EL], pts[R_WR]);
-  const angR = armAngle(pr, pts[L_EL], pts[L_WR]);
+  const angL = armAngle(pl, pts[side(R_EL, L_EL)], pts[side(R_WR, L_WR)]);
+  const angR = armAngle(pr, pts[side(L_EL, R_EL)], pts[side(L_WR, R_WR)]);
   const [plx, ply] = T(m.gl.x, m.gl.y);
   const [prx, pry] = T(m.gr.x, m.gr.y);
 
@@ -317,7 +320,7 @@ void main() {
   m = max(m, 1.0 - smoothstep(0.65, 1.0, length(v_scr - u_hands.xy) / u_handR.x));
   m = max(m, 1.0 - smoothstep(0.65, 1.0, length(v_scr - u_hands.zw) / u_handR.y));
   if (u_shadow > 0.5) {
-    float sa = texture2D(u_tex, v_uv, 4.0).a * 0.32 * (1.0 - m);
+    float sa = texture2D(u_tex, v_uv, 4.0).a * 0.18 * (1.0 - m);
     gl_FragColor = vec4(0.0, 0.0, 0.0, sa);
     return;
   }
