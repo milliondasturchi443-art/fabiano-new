@@ -56,13 +56,22 @@ export interface GarmentModel {
   /** Плечевые точки вещи (пиксели картинки): L — слева на картинке (правое плечо человека). */
   gl: Pt;
   gr: Pt;
-  /** Сетка: координаты вершин в пикселях картинки, uv, веса левого/правого рукава, индексы треугольников. */
+  /** Сетка торса: координаты вершин в пикселях картинки, uv, вырез рукавов (расстояние до края рукава, вес), индексы. */
   gx: Float32Array;
   gy: Float32Array;
   uv: Float32Array;
-  wl: Float32Array;
-  wr: Float32Array;
+  cut: Float32Array;
   idx: Uint16Array;
+  /** Рукава — отдельные полосы вдоль оси: пиксели картинки, uv, путь вдоль оси, смещение наружу, сторона (+1 лев/-1 прав). */
+  sg: Float32Array;
+  suv: Float32Array;
+  ssa: Float32Array;
+  sso: Float32Array;
+  sside: Float32Array;
+  sidx: Uint16Array;
+  /** Начало оси левого/правого рукава у плеча (пиксели картинки). */
+  al: Pt;
+  ar: Pt;
 }
 
 const smoothstep = (e0: number, e1: number, x: number) => {
@@ -97,21 +106,50 @@ export function buildGarmentModel(src: CanvasImageSource, w: number, h: number):
   const glx = left[ys]! + span * 0.1, grx = right[ys]! - span * 0.1;
   const gl = { x: glx / k, y: ys / k }, gr = { x: grx / k, y: ys / k };
 
-  // Сетка NX×NY по всей картинке; ячейки без ткани пропускаем
-  const NX = 26, NY = 34;
+  // Рукава: ось идёт вдоль внешнего края силуэта от плеча до манжеты (манжета — где край резко уходит внутрь)
+  const sleeveW = span * 0.22;
+  const cuffOf = (edge: number[], inward: number) => {
+    for (let y = ys + Math.round(span * 0.3); y < bottom; y++) {
+      const a0 = edge[y]!, a1 = edge[y + 1]!;
+      if (a0 < 0 || a1 < 0) return y;
+      if ((a1 - a0) * inward > span * 0.09) return y;
+    }
+    return bottom;
+  };
+  const cuffL = cuffOf(left, 1), cuffR = cuffOf(right, -1);
+  const axis = (edge: number[], sign: number, cuff: number) => {
+    const ax = new Float32Array(ah), arc = new Float32Array(ah);
+    for (let y = 0; y < ah; y++) {
+      // Сглаженный край (±3 строки), чтобы ось не дёргалась на складках
+      let sum = 0, n = 0;
+      for (let d = -3; d <= 3; d++) { const yy = Math.min(cuff, Math.max(ys, y + d)); if (edge[yy]! >= 0) { sum += edge[yy]!; n++; } }
+      ax[y] = (n ? sum / n : edge[ys]!) + (sign * sleeveW) / 2;
+    }
+    for (let y = ys + 1; y < ah; y++) arc[y] = arc[y - 1]! + (y <= cuff ? Math.hypot(1, ax[y]! - ax[y - 1]!) : 1);
+    return { ax, arc };
+  };
+  const axL = axis(left, 1, cuffL), axR = axis(right, -1, cuffR);
+  const mid = (gl.x + gr.x) / 2 * k;
+
+  // Сетка торса NX×NY по всей картинке; ячейки без ткани пропускаем. Рукава из неё вырезаются в шейдере (cut).
+  const NX = 32, NY = 44;
+  const hw = sleeveW * 0.5, edge = span * 0.025;
   const gx = new Float32Array((NX + 1) * (NY + 1)), gy = new Float32Array(gx.length);
-  const uv = new Float32Array(gx.length * 2), wl = new Float32Array(gx.length), wr = new Float32Array(gx.length);
-  // Рукав — всё, что снаружи от линии плеча; переход узкий, чтобы ткань у подмышки не растягивалась «крыльями»
-  const sleeveIn = span * 0.03 / k, sleeveOut = span * 0.2 / k, yIn = gh * 0.0 / k, yOut = gh * 0.16 / k;
+  const uv = new Float32Array(gx.length * 2), cut = new Float32Array(gx.length * 2);
   for (let j = 0; j <= NY; j++) {
     for (let i = 0; i <= NX; i++) {
       const v = j * (NX + 1) + i;
       const x = (i / NX) * w, y = (j / NY) * h;
       gx[v] = x; gy[v] = y;
       uv[v * 2] = i / NX; uv[v * 2 + 1] = j / NY;
-      const below = smoothstep(gl.y + yIn, gl.y + yOut, y);
-      wl[v] = smoothstep(gl.x + sleeveIn, gl.x - sleeveOut, x) * below;
-      wr[v] = smoothstep(gr.x - sleeveIn, gr.x + sleeveOut, x) * below;
+      const xx = x * k, yy = y * k;
+      const isL = xx < mid;
+      const A = isL ? axL : axR, cuff = isL ? cuffL : cuffR;
+      const row = Math.min(ah - 1, Math.max(ys, Math.round(yy)));
+      const o = isL ? A.ax[row]! - xx : xx - A.ax[row]!; // наружу от оси — плюс
+      const wTB = smoothstep(ys - span * 0.01, ys + span * 0.03, yy) * (1 - smoothstep(cuff, cuff + span * 0.03, yy));
+      cut[v * 2] = (-o - hw) / edge; // <0 — внутри рукава
+      cut[v * 2 + 1] = wTB;
     }
   }
   const tris: number[] = [];
@@ -127,11 +165,41 @@ export function buildGarmentModel(src: CanvasImageSource, w: number, h: number):
     }
   }
 
+  // Полосы рукавов: NS сечений от плеча (чуть выше шва) до манжеты, по 5 точек поперёк (снаружи → внутрь)
+  const NS = 30, NC = 5;
+  const sg: number[] = [], suv: number[] = [], ssa: number[] = [], sso: number[] = [], sside: number[] = [], sidx: number[] = [];
+  for (const [A, cuff, sd] of [[axL, cuffL, 1], [axR, cuffR, -1]] as const) {
+    const base = sside.length;
+    const y0 = ys - span * 0.05, y1 = cuff + span * 0.02;
+    for (let q = 0; q <= NS; q++) {
+      const yy = y0 + ((y1 - y0) * q) / NS;
+      const row = Math.min(ah - 1, Math.max(ys, Math.round(yy)));
+      for (let c = 0; c < NC; c++) {
+        const o = hw * 1.04 * (1 - (2 * c) / (NC - 1)); // +hw … -hw
+        const xx = sd > 0 ? A.ax[row]! - o : A.ax[row]! + o;
+        sg.push(xx / k, yy / k);
+        suv.push(Math.min(1, Math.max(0, xx / k / w)), Math.min(1, Math.max(0, yy / k / h)));
+        ssa.push((A.arc[row]! + Math.min(0, yy - ys)) / k);
+        sso.push(o / k);
+        sside.push(sd);
+      }
+    }
+    for (let q = 0; q < NS; q++) for (let c = 0; c < NC - 1; c++) {
+      const v = base + q * NC + c;
+      sidx.push(v, v + 1, v + NC, v + 1, v + NC + 1, v + NC);
+    }
+  }
+
   // POT-текстура: мип-карты дают дешёвую размытую альфу для тени
   const tex = document.createElement("canvas");
   tex.width = 1024; tex.height = 1024;
   tex.getContext("2d")!.drawImage(src, 0, 0, 1024, 1024);
-  return { tex, w, h, gl, gr, gx, gy, uv, wl, wr, idx: new Uint16Array(tris) };
+  const al = { x: axL.ax[ys]! / k, y: ys / k }, ar = { x: axR.ax[ys]! / k, y: ys / k };
+  return {
+    tex, w, h, gl, gr, gx, gy, uv, cut, idx: new Uint16Array(tris),
+    sg: new Float32Array(sg), suv: new Float32Array(suv), ssa: new Float32Array(ssa), sso: new Float32Array(sso),
+    sside: new Float32Array(sside), sidx: new Uint16Array(sidx), al, ar,
+  };
 }
 
 // ---------- Посадка на тело ----------
@@ -143,8 +211,9 @@ const seen = (p: Pt | undefined, min = 0.5): p is Pt => !!p && (p.visibility ?? 
 const len = (x: number, y: number) => Math.hypot(x, y);
 
 export interface Fit {
-  /** Позиции вершин (пиксели экрана), для основного прохода. */
+  /** Позиции вершин торса и полос рукавов (пиксели экрана). */
   pos: Float32Array;
+  spos: Float32Array;
   /** Маски поверх вещи: голова (эллипс), шея (капсула), кисти (круги). */
   head: [number, number, number, number];
   neck: [number, number, number, number];
@@ -232,36 +301,49 @@ export function fitTop(
     return [cx + ux * dx + vx * dy, cy + uy * dx + vy * dy];
   };
 
-  // Угол руки относительно «вниз по телу»: рукав поворачивается вокруг плечевого шва
-  const armAngle = (sh: Pt, el: Pt | undefined, wr: Pt | undefined) => {
-    const tip = seen(el, 0.55) ? el : seen(wr, 0.55) ? wr : null;
-    if (!tip) return 0;
-    const ax = tip.x - sh.x, ay = tip.y - sh.y;
-    const al = len(ax, ay);
-    if (al < sw * 0.2) return 0;
-    const ang = Math.atan2(vx * ay - vy * ax, vx * ax + vy * ay);
-    // Ткань следует за рукой мягко и в пределах ~35°: дальше сетка тянется заметно
-    return Math.max(-0.6, Math.min(0.6, ang * 0.85));
+  // Рука на экране: от оси рукава у плеча → локоть → кисть. Рукав «наматывается» на эту ломаную.
+  const arm = (aG: Pt, el: Pt | undefined, wr: Pt | undefined) => {
+    if (!seen(el, 0.5)) return null;
+    const [x0, y0] = T(aG.x, aG.y);
+    let d1x = el.x - x0, d1y = el.y - y0;
+    const l1 = len(d1x, d1y);
+    if (l1 < sw * 0.15) return null;
+    d1x /= l1; d1y /= l1;
+    let d2x = d1x, d2y = d1y;
+    if (seen(wr, 0.4)) {
+      const ex = wr.x - el.x, ey = wr.y - el.y, l2 = len(ex, ey);
+      if (l2 > sw * 0.1) { d2x = ex / l2; d2y = ey / l2; }
+    }
+    return { x0, y0, x1: el.x, y1: el.y, d1x, d1y, l1, d2x, d2y };
   };
-  const angL = armAngle(pl, pts[side(R_EL, L_EL)], pts[side(R_WR, L_WR)]);
-  const angR = armAngle(pr, pts[side(L_EL, R_EL)], pts[side(L_WR, R_WR)]);
-  const [plx, ply] = T(m.gl.x, m.gl.y);
-  const [prx, pry] = T(m.gr.x, m.gr.y);
+  const armL = arm(m.al, pts[side(R_EL, L_EL)], pts[side(R_WR, L_WR)]);
+  const armR = arm(m.ar, pts[side(L_EL, R_EL)], pts[side(L_WR, R_WR)]);
+  const bend = sw * 0.18; // зона плавного сгиба у локтя
+  const onArm = (A: NonNullable<typeof armL>, S: number, L: number, outSign: number): [number, number] => {
+    let px: number, py: number;
+    if (S <= A.l1) { px = A.x0 + A.d1x * S; py = A.y0 + A.d1y * S; }
+    else { const r = S - A.l1; px = A.x1 + A.d2x * r; py = A.y1 + A.d2y * r; }
+    const b = smoothstep(A.l1 - bend, A.l1 + bend, S);
+    let dx = A.d1x + (A.d2x - A.d1x) * b, dy = A.d1y + (A.d2y - A.d1y) * b;
+    const dl = len(dx, dy) || 1; dx /= dl; dy /= dl;
+    // Наружу: для левого рукава (-dy, dx), для правого (dy, -dx)
+    return [px - outSign * dy * L, py + outSign * dx * L];
+  };
 
   const n = m.gx.length;
   const pos = out && out.length === n * 2 ? out : new Float32Array(n * 2);
   for (let v = 0; v < n; v++) {
-    let [x, y] = T(m.gx[v]!, m.gy[v]!);
-    const wl = m.wl[v]!, wr = m.wr[v]!;
-    // Поворот на долю угла (по дуге), а не смешивание позиций — у подмышки ткань изгибается, а не тянется
-    if (wl > 0 && angL !== 0) {
-      const a = angL * wl, c = Math.cos(a), sn = Math.sin(a), dx = x - plx, dy = y - ply;
-      x = plx + dx * c - dy * sn; y = ply + dx * sn + dy * c;
-    } else if (wr > 0 && angR !== 0) {
-      const a = angR * wr, c = Math.cos(a), sn = Math.sin(a), dx = x - prx, dy = y - pry;
-      x = prx + dx * c - dy * sn; y = pry + dx * sn + dy * c;
-    }
+    const [x, y] = T(m.gx[v]!, m.gy[v]!);
     pos[v * 2] = x; pos[v * 2 + 1] = y;
+  }
+  // Рукава: на руку (плечо → локоть → кисть); руки не видно — висят как на фото
+  const ns = m.sside.length;
+  const spos = new Float32Array(ns * 2);
+  for (let v = 0; v < ns; v++) {
+    const sd = m.sside[v]!;
+    const A = sd > 0 ? armL : armR;
+    const [x, y] = A ? onArm(A, m.ssa[v]! * sV, m.sso[v]! * sH, sd) : T(m.sg[v * 2]!, m.sg[v * 2 + 1]!);
+    spos[v * 2] = x; spos[v * 2 + 1] = y;
   }
 
   // Голова: по ушам (или носу), шея — до основания шеи
@@ -295,6 +377,7 @@ export function fitTop(
   const ty0 = Math.min(pl.y, pr.y), ty1 = ty0 + sw * 1.1;
   return {
     pos,
+    spos,
     head,
     neck,
     neckR,
@@ -310,13 +393,16 @@ export function fitTop(
 const VS = `
 attribute vec2 a_pos;
 attribute vec2 a_uv;
+attribute vec2 a_cut;
 uniform vec2 u_vres;
 uniform vec2 u_off;
 varying vec2 v_uv;
 varying vec2 v_scr;
+varying vec2 v_cut;
 void main() {
   vec2 p = a_pos + u_off;
   v_uv = a_uv;
+  v_cut = a_cut;
   v_scr = p;
   gl_Position = vec4(p.x / u_vres.x * 2.0 - 1.0, 1.0 - p.y / u_vres.y * 2.0, 0.0, 1.0);
 }`;
@@ -329,6 +415,7 @@ precision mediump float;
 #endif
 varying vec2 v_uv;
 varying vec2 v_scr;
+varying vec2 v_cut;
 uniform sampler2D u_tex;
 uniform sampler2D u_light;
 uniform vec2 u_res;
@@ -349,6 +436,8 @@ void main() {
   m = max(m, 1.0 - smoothstep(0.7, 1.0, capsule(v_scr, u_neck.xy, u_neck.zw, u_neckR)));
   m = max(m, 1.0 - smoothstep(0.65, 1.0, length(v_scr - u_hands.xy) / u_handR.x));
   m = max(m, 1.0 - smoothstep(0.65, 1.0, length(v_scr - u_hands.zw) / u_handR.y));
+  // Торс: место рукава вырезано (рукав рисуется отдельной полосой по руке)
+  m = max(m, v_cut.y * (1.0 - smoothstep(-1.0, 1.0, v_cut.x)));
   if (u_shadow > 0.5) {
     float sa = texture2D(u_tex, v_uv, 4.0).a * 0.18 * (1.0 - m);
     gl_FragColor = vec4(0.0, 0.0, 0.0, sa);
@@ -368,6 +457,11 @@ export class ArRenderer {
   private prog: WebGLProgram;
   private posBuf: WebGLBuffer;
   private uvBuf: WebGLBuffer;
+  private cutBuf: WebGLBuffer;
+  private sposBuf: WebGLBuffer;
+  private suvBuf: WebGLBuffer;
+  private sidxBuf: WebGLBuffer;
+  private scount = 0;
   private idxBuf: WebGLBuffer;
   private tex: WebGLTexture;
   private light: WebGLTexture;
@@ -399,6 +493,10 @@ export class ArRenderer {
     for (const n of ["u_vres", "u_res", "u_off", "u_tex", "u_light", "u_lavg", "u_shadow", "u_head", "u_neck", "u_neckR", "u_hands", "u_handR"]) this.loc[n] = gl.getUniformLocation(p, n);
     this.posBuf = gl.createBuffer()!;
     this.uvBuf = gl.createBuffer()!;
+    this.cutBuf = gl.createBuffer()!;
+    this.sposBuf = gl.createBuffer()!;
+    this.suvBuf = gl.createBuffer()!;
+    this.sidxBuf = gl.createBuffer()!;
     this.idxBuf = gl.createBuffer()!;
     this.tex = gl.createTexture()!;
     this.light = gl.createTexture()!;
@@ -410,6 +508,13 @@ export class ArRenderer {
     const gl = this.gl;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.uvBuf);
     gl.bufferData(gl.ARRAY_BUFFER, m.uv, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.cutBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, m.cut, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.suvBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, m.suv, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.sidxBuf);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, m.sidx, gl.STATIC_DRAW);
+    this.scount = m.sidx.length;
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.idxBuf);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, m.idx, gl.STATIC_DRAW);
     this.count = m.idx.length;
@@ -463,14 +568,13 @@ export class ArRenderer {
 
     const aPos = gl.getAttribLocation(this.prog, "a_pos");
     const aUv = gl.getAttribLocation(this.prog, "a_uv");
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.posBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, fit.pos, gl.DYNAMIC_DRAW);
-    gl.enableVertexAttribArray(aPos);
-    gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.uvBuf);
-    gl.enableVertexAttribArray(aUv);
-    gl.vertexAttribPointer(aUv, 2, gl.FLOAT, false, 0, 0);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.idxBuf);
+    const aCut = gl.getAttribLocation(this.prog, "a_cut");
+    const bind = (loc: number, buf: WebGLBuffer, size: number, data?: Float32Array) => {
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      if (data) gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
+      gl.enableVertexAttribArray(loc);
+      gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
+    };
 
     const L = this.loc;
     gl.uniform2f(L.u_vres!, W, H);
@@ -484,13 +588,31 @@ export class ArRenderer {
     gl.uniform4f(L.u_hands!, ...fit.hands);
     gl.uniform2f(L.u_handR!, ...fit.handR);
 
-    // 1) мягкая тень, 2) сама вещь
+    // Торс (с вырезом под рукава) и полосы рукавов; сначала мягкая тень от обоих, потом сама ткань
+    const torso = (posData?: Float32Array) => {
+      bind(aPos, this.posBuf, 2, posData);
+      bind(aUv, this.uvBuf, 2);
+      bind(aCut, this.cutBuf, 2);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.idxBuf);
+      gl.drawElements(gl.TRIANGLES, this.count, gl.UNSIGNED_SHORT, 0);
+    };
+    const sleeves = (posData?: Float32Array) => {
+      if (!this.scount) return;
+      bind(aPos, this.sposBuf, 2, posData);
+      bind(aUv, this.suvBuf, 2);
+      gl.disableVertexAttribArray(aCut);
+      gl.vertexAttrib2f(aCut, 0, 0);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.sidxBuf);
+      gl.drawElements(gl.TRIANGLES, this.scount, gl.UNSIGNED_SHORT, 0);
+    };
     gl.uniform1f(L.u_shadow!, 1);
     gl.uniform2f(L.u_off!, ...fit.shadow);
-    gl.drawElements(gl.TRIANGLES, this.count, gl.UNSIGNED_SHORT, 0);
+    torso(fit.pos);
+    sleeves(fit.spos);
     gl.uniform1f(L.u_shadow!, 0);
     gl.uniform2f(L.u_off!, 0, 0);
-    gl.drawElements(gl.TRIANGLES, this.count, gl.UNSIGNED_SHORT, 0);
+    torso();
+    sleeves();
 
     frame.getContext("2d")!.drawImage(this.canvas, 0, 0);
   }
