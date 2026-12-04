@@ -163,12 +163,18 @@ export type TopSlot = "top" | "outer" | "dress";
  * pts — точки позы в пикселях экрана (зеркально: правое плечо человека — слева на экране).
  * null — плеч не видно.
  */
-export function fitTop(m: GarmentModel, slot: TopSlot, pts: Pt[], out?: Float32Array): Fit | null {
+export function fitTop(m: GarmentModel, slot: TopSlot, pts: Pt[], out?: Float32Array, view?: { w: number; h: number }): Fit | null {
   const pl = pts[R_SH], pr = pts[L_SH]; // экран: левое/правое плечо
-  if (!seen(pl) || !seen(pr)) return null;
+  if (!seen(pl, 0.65) || !seen(pr, 0.65)) return null;
   const sw = len(pr.x - pl.x, pr.y - pl.y);
   if (sw < 10) return null;
   const ux = (pr.x - pl.x) / sw, uy = (pr.y - pl.y) / sw;
+  // Слишком близко к камере / плечи за краем / нелепый наклон — не рисуем (лучше подсказка «отойдите», чем мусор)
+  if (view) {
+    const inX = (p: Pt) => p.x > view.w * 0.02 && p.x < view.w * 0.98;
+    if (!inX(pl) || !inX(pr) || pl.y > view.h * 0.9 || pr.y > view.h * 0.9 || sw > view.w * 0.78) return null;
+  }
+  if (Math.abs(uy) > 0.6 || ux < 0.2) return null;
   // «Вниз» по телу: перпендикуляр к плечам, с наклоном к бёдрам, если они видны
   let vx = -uy, vy = ux;
   const hl = pts[R_HIP], hr = pts[L_HIP];

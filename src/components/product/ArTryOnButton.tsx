@@ -225,7 +225,7 @@ export function ArTryOnButton({ productName, productSlug, imageUrl, slot, onAiPh
         try { lm = landmarker.detectForVideo(video, ts).landmarks[0]; } catch { /* пропускаем кадр */ }
 
         if (renderer && model) {
-          const fit = lm ? fitTop(model, slot as "top" | "outer" | "dress", smoother.apply(lm, ts).map((p) => ({ x: (1 - p.x) * W, y: p.y * H, visibility: p.visibility })), posBuf) : null;
+          const fit = lm ? fitTop(model, slot as "top" | "outer" | "dress", smoother.apply(lm, ts).map((p) => ({ x: (1 - p.x) * W, y: p.y * H, visibility: p.visibility })), posBuf, { w: W, h: H }) : null;
           if (fit) {
             posBuf = fit.pos;
             lostSince = performance.now();
