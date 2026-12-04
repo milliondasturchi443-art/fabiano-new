@@ -34,6 +34,8 @@ const L_SHOULDER = 11, R_SHOULDER = 12, L_HIP = 23, R_HIP = 24, L_KNEE = 25, R_K
 const seen = (p: Pt | undefined, min = 0.5): p is Pt => !!p && (p.visibility ?? 1) >= min;
 const mid = (a: Pt, b: Pt): Pt => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y);
+/** Угол линии между двумя точками слева направо по экрану (видео зеркальное — по индексам стороны путаются). */
+const lineAngle = (a: Pt, b: Pt) => (a.x <= b.x ? Math.atan2(b.y - a.y, b.x - a.x) : Math.atan2(a.y - b.y, a.x - b.x));
 
 /**
  * pts — точки в пикселях экрана; aspect — высота/ширина картинки вещи.
@@ -47,8 +49,7 @@ export function fitGarment(slot: ArSlot, pts: Pt[], aspect: number): Placement |
     const sm = mid(ls, rs);
     const sw = dist(ls, rs);
     if (sw < 8) return null;
-    // На экране (зеркало) левое плечо человека — справа: угол линии плеч
-    const angle = Math.atan2(ls.y - rs.y, ls.x - rs.x);
+    const angle = lineAngle(ls, rs);
     const widthK = slot === "outer" ? 2.05 : slot === "dress" ? 1.75 : 1.85;
     const width = sw * widthK;
     let height = width * aspect;
@@ -69,7 +70,7 @@ export function fitGarment(slot: ArSlot, pts: Pt[], aspect: number): Placement |
   const hm = mid(lh, rh);
   const hw = dist(lh, rh);
   if (hw < 6) return null;
-  const angle = Math.atan2(lh.y - rh.y, lh.x - rh.x);
+  const angle = lineAngle(lh, rh);
   const width = hw * (slot === "shorts" ? 2.5 : 2.3);
   let height = width * aspect;
   const lk = pts[L_KNEE], rk = pts[R_KNEE], la = pts[L_ANKLE], ra = pts[R_ANKLE];

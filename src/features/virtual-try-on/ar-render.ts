@@ -448,14 +448,15 @@ void main() {
   // Торс: место рукава вырезано (рукав рисуется отдельной полосой по руке)
   m = max(m, v_cut.y * (1.0 - smoothstep(-1.0, 1.0, v_cut.x)));
   if (u_shadow > 0.5) {
-    float sa = texture2D(u_tex, v_uv, 4.0).a * 0.18 * (1.0 - m);
+    float sa = texture2D(u_tex, v_uv, 4.0).a * 0.1 * (1.0 - m);
     gl_FragColor = vec4(0.0, 0.0, 0.0, sa);
     return;
   }
   vec4 g = texture2D(u_tex, v_uv);
   if (g.a < 0.004) discard;
   float L = dot(texture2D(u_light, v_scr / u_res).rgb, vec3(0.299, 0.587, 0.114));
-  float shade = clamp(1.0 + (L - u_lavg) * 1.25, 0.66, 1.28);
+  // Свет с камеры — только лёгкая общая подстройка: иначе тёмная одежда/фон под вещью дают на ней «тени»
+  float shade = clamp(1.0 + (L - u_lavg) * 0.3, 0.92, 1.06);
   float k = 1.0 - m;
   gl_FragColor = vec4(g.rgb * shade * k, g.a * k);
 }`;
