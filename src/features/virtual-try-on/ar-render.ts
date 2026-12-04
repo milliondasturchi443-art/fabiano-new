@@ -1,0 +1,462 @@
+/**
+ * AR-примерка v2: вещь натягивается на тело сеткой в WebGL (всё в браузере, бесплатно).
+ *  - торс: поворот/наклон/масштаб по плечам и бёдрам;
+ *  - рукава: вершины сбоку от плеч поворачиваются вслед за плечевой костью (skinning);
+ *  - голова, шея и кисти рисуются поверх вещи (маска из точек позы, с мягким краем);
+ *  - свет с камеры: светлее/темнее там, где светлее/темнее тело; мягкая тень под вещью.
+ * Координаты — пиксели экрана (видео уже зеркальное).
+ */
+
+export interface Pt { x: number; y: number; visibility?: number }
+
+// ---------- Сглаживание: One Euro filter (меньше дрожания в покое, без задержки в движении) ----------
+
+class OneEuro {
+  private x: number | null = null;
+  private dx = 0;
+  private t = 0;
+  constructor(private minCutoff: number, private beta: number, private dCutoff = 1) {}
+  private static a(cutoff: number, dt: number) {
+    const r = 2 * Math.PI * cutoff * dt;
+    return r / (r + 1);
+  }
+  reset() { this.x = null; }
+  filter(v: number, tMs: number): number {
+    if (this.x === null) { this.x = v; this.t = tMs; return v; }
+    const dt = Math.max(1e-3, (tMs - this.t) / 1000);
+    this.t = tMs;
+    const d = (v - this.x) / dt;
+    this.dx += OneEuro.a(this.dCutoff, dt) * (d - this.dx);
+    const cutoff = this.minCutoff + this.beta * Math.abs(this.dx);
+    this.x += OneEuro.a(cutoff, dt) * (v - this.x);
+    return this.x;
+  }
+}
+
+/** Сглаживает все 33 точки позы (в нормализованных координатах 0..1). */
+export class PoseSmoother {
+  private fx = Array.from({ length: 33 }, () => new OneEuro(1.2, 3.5));
+  private fy = Array.from({ length: 33 }, () => new OneEuro(1.2, 3.5));
+  private vis = new Array<number>(33).fill(0);
+  reset() { this.fx.forEach((f) => f.reset()); this.fy.forEach((f) => f.reset()); this.vis.fill(0); }
+  apply(lm: Pt[], tMs: number): Pt[] {
+    return lm.map((p, i) => {
+      this.vis[i] = this.vis[i]! * 0.6 + (p.visibility ?? 1) * 0.4;
+      return { x: this.fx[i]!.filter(p.x, tMs), y: this.fy[i]!.filter(p.y, tMs), visibility: this.vis[i] };
+    });
+  }
+}
+
+// ---------- Модель вещи: размеры, плечи, сетка с весами рукавов ----------
+
+export interface GarmentModel {
+  tex: HTMLCanvasElement; // POT-текстура (для мип-карт — мягкая тень)
+  w: number;
+  h: number;
+  /** Плечевые точки вещи (пиксели картинки): L — слева на картинке (правое плечо человека). */
+  gl: Pt;
+  gr: Pt;
+  /** Сетка: координаты вершин в пикселях картинки, uv, веса левого/правого рукава, индексы треугольников. */
+  gx: Float32Array;
+  gy: Float32Array;
+  uv: Float32Array;
+  wl: Float32Array;
+  wr: Float32Array;
+  idx: Uint16Array;
+}
+
+const smoothstep = (e0: number, e1: number, x: number) => {
+  const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
+  return t * t * (3 - 2 * t);
+};
+
+export function buildGarmentModel(src: CanvasImageSource, w: number, h: number): GarmentModel {
+  // Анализ альфы на уменьшенной копии
+  const k = Math.min(1, 256 / Math.max(w, h));
+  const aw = Math.max(8, Math.round(w * k)), ah = Math.max(8, Math.round(h * k));
+  const ac = document.createElement("canvas");
+  ac.width = aw; ac.height = ah;
+  const actx = ac.getContext("2d", { willReadFrequently: true })!;
+  actx.drawImage(src, 0, 0, aw, ah);
+  const a = actx.getImageData(0, 0, aw, ah).data;
+  const alpha = (x: number, y: number) => a[(Math.min(ah - 1, Math.max(0, y)) * aw + Math.min(aw - 1, Math.max(0, x))) * 4 + 3]! / 255;
+
+  const left = new Array<number>(ah).fill(-1), right = new Array<number>(ah).fill(-1);
+  let top = ah, bottom = 0;
+  for (let y = 0; y < ah; y++) {
+    for (let x = 0; x < aw; x++) if (alpha(x, y) > 0.5) { left[y] = x; break; }
+    for (let x = aw - 1; x >= 0; x--) if (alpha(x, y) > 0.5) { right[y] = x; break; }
+    if (left[y]! >= 0) { top = Math.min(top, y); bottom = Math.max(bottom, y); }
+  }
+  if (top >= bottom) { top = 0; bottom = ah - 1; }
+  const gh = bottom - top + 1;
+  // Плечи: строка ~14% высоты вещи; точки — чуть внутрь от краёв (там шов рукава)
+  let ys = Math.round(top + gh * 0.14);
+  while (ys < bottom && left[ys]! < 0) ys++;
+  const span = Math.max(1, right[ys]! - left[ys]!);
+  const glx = left[ys]! + span * 0.1, grx = right[ys]! - span * 0.1;
+  const gl = { x: glx / k, y: ys / k }, gr = { x: grx / k, y: ys / k };
+
+  // Сетка NX×NY по всей картинке; ячейки без ткани пропускаем
+  const NX = 26, NY = 34;
+  const gx = new Float32Array((NX + 1) * (NY + 1)), gy = new Float32Array(gx.length);
+  const uv = new Float32Array(gx.length * 2), wl = new Float32Array(gx.length), wr = new Float32Array(gx.length);
+  // Рукав — всё, что снаружи от линии плеча; переход узкий, чтобы ткань у подмышки не растягивалась «крыльями»
+  const sleeveIn = span * 0.03 / k, sleeveOut = span * 0.2 / k, yIn = gh * 0.0 / k, yOut = gh * 0.16 / k;
+  for (let j = 0; j <= NY; j++) {
+    for (let i = 0; i <= NX; i++) {
+      const v = j * (NX + 1) + i;
+      const x = (i / NX) * w, y = (j / NY) * h;
+      gx[v] = x; gy[v] = y;
+      uv[v * 2] = i / NX; uv[v * 2 + 1] = j / NY;
+      const below = smoothstep(gl.y + yIn, gl.y + yOut, y);
+      wl[v] = smoothstep(gl.x + sleeveIn, gl.x - sleeveOut, x) * below;
+      wr[v] = smoothstep(gr.x - sleeveIn, gr.x + sleeveOut, x) * below;
+    }
+  }
+  const tris: number[] = [];
+  for (let j = 0; j < NY; j++) {
+    for (let i = 0; i < NX; i++) {
+      const x0 = Math.floor((i / NX) * aw), x1 = Math.ceil(((i + 1) / NX) * aw);
+      const y0 = Math.floor((j / NY) * ah), y1 = Math.ceil(((j + 1) / NY) * ah);
+      let any = false;
+      for (let y = y0; y <= y1 && !any; y += 2) for (let x = x0; x <= x1 && !any; x += 2) if (alpha(x, y) > 0.02) any = true;
+      if (!any) continue;
+      const v = j * (NX + 1) + i;
+      tris.push(v, v + 1, v + NX + 1, v + 1, v + NX + 2, v + NX + 1);
+    }
+  }
+
+  // POT-текстура: мип-карты дают дешёвую размытую альфу для тени
+  const tex = document.createElement("canvas");
+  tex.width = 1024; tex.height = 1024;
+  tex.getContext("2d")!.drawImage(src, 0, 0, 1024, 1024);
+  return { tex, w, h, gl, gr, gx, gy, uv, wl, wr, idx: new Uint16Array(tris) };
+}
+
+// ---------- Посадка на тело ----------
+
+const NOSE = 0, L_EAR = 7, R_EAR = 8, L_SH = 11, R_SH = 12, L_EL = 13, R_EL = 14, L_WR = 15, R_WR = 16;
+const L_PINKY = 17, R_PINKY = 18, L_INDEX = 19, R_INDEX = 20, L_HIP = 23, R_HIP = 24;
+
+const seen = (p: Pt | undefined, min = 0.5): p is Pt => !!p && (p.visibility ?? 1) >= min;
+const len = (x: number, y: number) => Math.hypot(x, y);
+
+export interface Fit {
+  /** Позиции вершин (пиксели экрана), для основного прохода. */
+  pos: Float32Array;
+  /** Маски поверх вещи: голова (эллипс), шея (капсула), кисти (круги). */
+  head: [number, number, number, number];
+  neck: [number, number, number, number];
+  neckR: number;
+  hands: [number, number, number, number];
+  handR: [number, number];
+  /** Сдвиг тени (пиксели). */
+  shadow: [number, number];
+  /** Прямоугольник торса для средней яркости. */
+  torso: [number, number, number, number];
+}
+
+export type TopSlot = "top" | "outer" | "dress";
+
+/**
+ * pts — точки позы в пикселях экрана (зеркально: правое плечо человека — слева на экране).
+ * null — плеч не видно.
+ */
+export function fitTop(m: GarmentModel, slot: TopSlot, pts: Pt[], out?: Float32Array): Fit | null {
+  const pl = pts[R_SH], pr = pts[L_SH]; // экран: левое/правое плечо
+  if (!seen(pl) || !seen(pr)) return null;
+  const sw = len(pr.x - pl.x, pr.y - pl.y);
+  if (sw < 10) return null;
+  const ux = (pr.x - pl.x) / sw, uy = (pr.y - pl.y) / sw;
+  // «Вниз» по телу: перпендикуляр к плечам, с наклоном к бёдрам, если они видны
+  let vx = -uy, vy = ux;
+  const hl = pts[R_HIP], hr = pts[L_HIP];
+  if (seen(hl, 0.45) && seen(hr, 0.45)) {
+    const tx = (hl.x + hr.x) / 2 - (pl.x + pr.x) / 2, ty = (hl.y + hr.y) / 2 - (pl.y + pr.y) / 2;
+    const tl = len(tx, ty);
+    if (tl > sw * 0.4) {
+      vx = vx * 0.35 + (tx / tl) * 0.65; vy = vy * 0.35 + (ty / tl) * 0.65;
+      const n = len(vx, vy); vx /= n; vy /= n;
+    }
+  }
+  const expand = slot === "outer" ? 1.16 : slot === "dress" ? 1.05 : 1.09;
+  const gsw = len(m.gr.x - m.gl.x, m.gr.y - m.gl.y);
+  const s = (sw * expand) / gsw;
+  // Шов плеча чуть выше точки сустава
+  const lift = sw * 0.06;
+  const cx = (pl.x + pr.x) / 2 - vx * lift, cy = (pl.y + pr.y) / 2 - vy * lift;
+  const gmx = (m.gl.x + m.gr.x) / 2, gmy = (m.gl.y + m.gr.y) / 2;
+
+  const T = (gxv: number, gyv: number): [number, number] => {
+    const dx = (gxv - gmx) * s, dy = (gyv - gmy) * s;
+    return [cx + ux * dx + vx * dy, cy + uy * dx + vy * dy];
+  };
+
+  // Угол руки относительно «вниз по телу»: рукав поворачивается вокруг плечевого шва
+  const armAngle = (sh: Pt, el: Pt | undefined, wr: Pt | undefined) => {
+    const tip = seen(el, 0.55) ? el : seen(wr, 0.55) ? wr : null;
+    if (!tip) return 0;
+    const ax = tip.x - sh.x, ay = tip.y - sh.y;
+    const al = len(ax, ay);
+    if (al < sw * 0.2) return 0;
+    const ang = Math.atan2(vx * ay - vy * ax, vx * ax + vy * ay);
+    // Ткань следует за рукой мягко и в пределах ~35°: дальше сетка тянется заметно
+    return Math.max(-0.6, Math.min(0.6, ang * 0.85));
+  };
+  const angL = armAngle(pl, pts[R_EL], pts[R_WR]);
+  const angR = armAngle(pr, pts[L_EL], pts[L_WR]);
+  const [plx, ply] = T(m.gl.x, m.gl.y);
+  const [prx, pry] = T(m.gr.x, m.gr.y);
+
+  const n = m.gx.length;
+  const pos = out && out.length === n * 2 ? out : new Float32Array(n * 2);
+  for (let v = 0; v < n; v++) {
+    let [x, y] = T(m.gx[v]!, m.gy[v]!);
+    const wl = m.wl[v]!, wr = m.wr[v]!;
+    // Поворот на долю угла (по дуге), а не смешивание позиций — у подмышки ткань изгибается, а не тянется
+    if (wl > 0 && angL !== 0) {
+      const a = angL * wl, c = Math.cos(a), sn = Math.sin(a), dx = x - plx, dy = y - ply;
+      x = plx + dx * c - dy * sn; y = ply + dx * sn + dy * c;
+    } else if (wr > 0 && angR !== 0) {
+      const a = angR * wr, c = Math.cos(a), sn = Math.sin(a), dx = x - prx, dy = y - pry;
+      x = prx + dx * c - dy * sn; y = pry + dx * sn + dy * c;
+    }
+    pos[v * 2] = x; pos[v * 2 + 1] = y;
+  }
+
+  // Голова: по ушам (или носу), шея — до основания шеи
+  const el = pts[L_EAR], er = pts[R_EAR], nose = pts[NOSE];
+  let head: Fit["head"] = [-1e4, -1e4, 1, 1];
+  let neck: Fit["neck"] = [-1e4, -1e4, -1e4, -1e4];
+  let neckR = 1;
+  if (seen(el, 0.4) && seen(er, 0.4)) {
+    const e = Math.max(len(el.x - er.x, el.y - er.y), sw * 0.32);
+    const hx = (el.x + er.x) / 2 - vx * e * 0.12, hy = (el.y + er.y) / 2 - vy * e * 0.12;
+    head = [hx, hy, e * 0.72, e * 1.0];
+    const nbx = (pl.x + pr.x) / 2 - vx * sw * 0.1, nby = (pl.y + pr.y) / 2 - vy * sw * 0.1;
+    neck = [hx, hy, nbx, nby];
+    neckR = e * 0.36;
+  } else if (seen(nose, 0.5)) {
+    const e = sw * 0.4;
+    head = [nose.x, nose.y - e * 0.15, e * 0.75, e * 1.0];
+  }
+  // Кисти: центр ладони, радиус по длине кисти
+  const hand = (wrist?: Pt, index?: Pt, pinky?: Pt): [number, number, number] => {
+    if (!seen(wrist, 0.5) || !seen(index, 0.4)) return [-1e4, -1e4, 1];
+    const px = seen(pinky, 0.4) ? pinky.x : index.x, py = seen(pinky, 0.4) ? pinky.y : index.y;
+    const hx = (wrist.x + index.x + px) / 3, hy = (wrist.y + index.y + py) / 3;
+    return [hx, hy, Math.max(sw * 0.12, len(index.x - wrist.x, index.y - wrist.y) * 1.25)];
+  };
+  const h1 = hand(pts[L_WR], pts[L_INDEX], pts[L_PINKY]);
+  const h2 = hand(pts[R_WR], pts[R_INDEX], pts[R_PINKY]);
+
+  // Торс для средней яркости: от плеч вниз на 1.1 ширины плеч
+  const tx0 = Math.min(pl.x, pr.x), tx1 = Math.max(pl.x, pr.x);
+  const ty0 = Math.min(pl.y, pr.y), ty1 = ty0 + sw * 1.1;
+  return {
+    pos,
+    head,
+    neck,
+    neckR,
+    hands: [h1[0], h1[1], h2[0], h2[1]],
+    handR: [h1[2], h2[2]],
+    shadow: [vx * sw * 0.025, vy * sw * 0.035],
+    torso: [tx0, ty0, tx1, ty1],
+  };
+}
+
+// ---------- WebGL ----------
+
+const VS = `
+attribute vec2 a_pos;
+attribute vec2 a_uv;
+uniform vec2 u_vres;
+uniform vec2 u_off;
+varying vec2 v_uv;
+varying vec2 v_scr;
+void main() {
+  vec2 p = a_pos + u_off;
+  v_uv = a_uv;
+  v_scr = p;
+  gl_Position = vec4(p.x / u_vres.x * 2.0 - 1.0, 1.0 - p.y / u_vres.y * 2.0, 0.0, 1.0);
+}`;
+
+const FS = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+varying vec2 v_uv;
+varying vec2 v_scr;
+uniform sampler2D u_tex;
+uniform sampler2D u_light;
+uniform vec2 u_res;
+uniform float u_lavg;
+uniform float u_shadow;
+uniform vec4 u_head;
+uniform vec4 u_neck;
+uniform float u_neckR;
+uniform vec4 u_hands;
+uniform vec2 u_handR;
+float capsule(vec2 p, vec2 a, vec2 b, float r) {
+  vec2 pa = p - a, ba = b - a;
+  float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1.0), 0.0, 1.0);
+  return length(pa - ba * h) / r;
+}
+void main() {
+  float m = 1.0 - smoothstep(0.8, 1.0, length((v_scr - u_head.xy) / u_head.zw));
+  m = max(m, 1.0 - smoothstep(0.7, 1.0, capsule(v_scr, u_neck.xy, u_neck.zw, u_neckR)));
+  m = max(m, 1.0 - smoothstep(0.65, 1.0, length(v_scr - u_hands.xy) / u_handR.x));
+  m = max(m, 1.0 - smoothstep(0.65, 1.0, length(v_scr - u_hands.zw) / u_handR.y));
+  if (u_shadow > 0.5) {
+    float sa = texture2D(u_tex, v_uv, 4.0).a * 0.32 * (1.0 - m);
+    gl_FragColor = vec4(0.0, 0.0, 0.0, sa);
+    return;
+  }
+  vec4 g = texture2D(u_tex, v_uv);
+  if (g.a < 0.004) discard;
+  float L = dot(texture2D(u_light, v_scr / u_res).rgb, vec3(0.299, 0.587, 0.114));
+  float shade = clamp(1.0 + (L - u_lavg) * 1.25, 0.66, 1.28);
+  float k = 1.0 - m;
+  gl_FragColor = vec4(g.rgb * shade * k, g.a * k);
+}`;
+
+export class ArRenderer {
+  readonly canvas: HTMLCanvasElement;
+  private gl: WebGLRenderingContext;
+  private prog: WebGLProgram;
+  private posBuf: WebGLBuffer;
+  private uvBuf: WebGLBuffer;
+  private idxBuf: WebGLBuffer;
+  private tex: WebGLTexture;
+  private light: WebGLTexture;
+  private lightCanvas = document.createElement("canvas");
+  private lightCtx: CanvasRenderingContext2D;
+  private count = 0;
+  private lavg = 0.5;
+  private frame = 0;
+  private loc: Record<string, WebGLUniformLocation | null> = {};
+
+  constructor() {
+    this.canvas = document.createElement("canvas");
+    const gl = this.canvas.getContext("webgl", { premultipliedAlpha: true, alpha: true, antialias: true });
+    if (!gl) throw new Error("WEBGL_UNAVAILABLE");
+    this.gl = gl;
+    const sh = (type: number, src: string) => {
+      const s = gl.createShader(type)!;
+      gl.shaderSource(s, src);
+      gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(`SHADER: ${gl.getShaderInfoLog(s)}`);
+      return s;
+    };
+    const p = gl.createProgram()!;
+    gl.attachShader(p, sh(gl.VERTEX_SHADER, VS));
+    gl.attachShader(p, sh(gl.FRAGMENT_SHADER, FS));
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(`LINK: ${gl.getProgramInfoLog(p)}`);
+    this.prog = p;
+    for (const n of ["u_vres", "u_res", "u_off", "u_tex", "u_light", "u_lavg", "u_shadow", "u_head", "u_neck", "u_neckR", "u_hands", "u_handR"]) this.loc[n] = gl.getUniformLocation(p, n);
+    this.posBuf = gl.createBuffer()!;
+    this.uvBuf = gl.createBuffer()!;
+    this.idxBuf = gl.createBuffer()!;
+    this.tex = gl.createTexture()!;
+    this.light = gl.createTexture()!;
+    this.lightCanvas.width = 128; this.lightCanvas.height = 72;
+    this.lightCtx = this.lightCanvas.getContext("2d", { willReadFrequently: true })!;
+  }
+
+  setGarment(m: GarmentModel) {
+    const gl = this.gl;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.uvBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, m.uv, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.idxBuf);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, m.idx, gl.STATIC_DRAW);
+    this.count = m.idx.length;
+    gl.bindTexture(gl.TEXTURE_2D, this.tex);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, m.tex);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.bindTexture(gl.TEXTURE_2D, this.light);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  }
+
+  /** frame — 2D-холст с уже нарисованным (зеркальным) видео; поверх него и рисуется вещь. */
+  render(frame: HTMLCanvasElement, fit: Fit) {
+    const gl = this.gl;
+    const W = frame.width, H = frame.height;
+    if (this.canvas.width !== W || this.canvas.height !== H) { this.canvas.width = W; this.canvas.height = H; }
+
+    // Свет: уменьшенный кадр (размытие даром) + средняя яркость торса раз в 8 кадров
+    this.lightCtx.drawImage(frame, 0, 0, 128, 72);
+    if (this.frame++ % 8 === 0) {
+      const [x0, y0, x1, y1] = fit.torso;
+      const sx = Math.max(0, Math.floor((x0 / W) * 128)), sy = Math.max(0, Math.floor((y0 / H) * 72));
+      const ex = Math.min(128, Math.ceil((x1 / W) * 128)), ey = Math.min(72, Math.ceil((y1 / H) * 72));
+      if (ex - sx > 1 && ey - sy > 1) {
+        const d = this.lightCtx.getImageData(sx, sy, ex - sx, ey - sy).data;
+        let sum = 0;
+        for (let i = 0; i < d.length; i += 4) sum += (0.299 * d[i]! + 0.587 * d[i + 1]! + 0.114 * d[i + 2]!) / 255;
+        this.lavg = this.lavg * 0.5 + (sum / (d.length / 4)) * 0.5;
+      }
+    }
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.light);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.lightCanvas);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.tex);
+
+    gl.viewport(0, 0, W, H);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.useProgram(this.prog);
+
+    const aPos = gl.getAttribLocation(this.prog, "a_pos");
+    const aUv = gl.getAttribLocation(this.prog, "a_uv");
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.posBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, fit.pos, gl.DYNAMIC_DRAW);
+    gl.enableVertexAttribArray(aPos);
+    gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.uvBuf);
+    gl.enableVertexAttribArray(aUv);
+    gl.vertexAttribPointer(aUv, 2, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.idxBuf);
+
+    const L = this.loc;
+    gl.uniform2f(L.u_vres!, W, H);
+    gl.uniform2f(L.u_res!, W, H);
+    gl.uniform1i(L.u_tex!, 0);
+    gl.uniform1i(L.u_light!, 1);
+    gl.uniform1f(L.u_lavg!, this.lavg);
+    gl.uniform4f(L.u_head!, ...fit.head);
+    gl.uniform4f(L.u_neck!, ...fit.neck);
+    gl.uniform1f(L.u_neckR!, fit.neckR);
+    gl.uniform4f(L.u_hands!, ...fit.hands);
+    gl.uniform2f(L.u_handR!, ...fit.handR);
+
+    // 1) мягкая тень, 2) сама вещь
+    gl.uniform1f(L.u_shadow!, 1);
+    gl.uniform2f(L.u_off!, ...fit.shadow);
+    gl.drawElements(gl.TRIANGLES, this.count, gl.UNSIGNED_SHORT, 0);
+    gl.uniform1f(L.u_shadow!, 0);
+    gl.uniform2f(L.u_off!, 0, 0);
+    gl.drawElements(gl.TRIANGLES, this.count, gl.UNSIGNED_SHORT, 0);
+
+    frame.getContext("2d")!.drawImage(this.canvas, 0, 0);
+  }
+
+  dispose() {
+    this.gl.getExtension("WEBGL_lose_context")?.loseContext();
+  }
+}

@@ -1,8 +1,10 @@
 "use client";
 
+import { createPortal } from "react-dom";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { fitGarment, smooth, type ArSlot, type Placement, type Pt } from "@/features/virtual-try-on/ar-fit";
+import { ArRenderer, buildGarmentModel, fitTop, PoseSmoother, type GarmentModel } from "@/features/virtual-try-on/ar-render";
 import { reportClientError } from "@/lib/client-error";
 
 /**
@@ -11,7 +13,8 @@ import { reportClientError } from "@/lib/client-error";
  */
 
 const MP = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10";
-const POSE_MODEL = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
+const POSE_FULL = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task";
+const POSE_LITE = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
 
 interface PoseLandmarker {
   detectForVideo(video: HTMLVideoElement, ts: number): { landmarks: Pt[][] };
@@ -26,18 +29,34 @@ function loadLandmarker(): Promise<PoseLandmarker> {
   landmarkerPromise ??= (async () => {
     const v = (await import(/* webpackIgnore: true */ `${MP}/vision_bundle.mjs`)) as VisionModule;
     const fs = await v.FilesetResolver.forVisionTasks(`${MP}/wasm`);
-    const opts = (delegate: "GPU" | "CPU") => ({ baseOptions: { modelAssetPath: POSE_MODEL, delegate }, runningMode: "VIDEO", numPoses: 1 });
+    // Точная модель на видеокарте; без GPU — облегчённая на процессоре
+    const opts = (model: string, delegate: "GPU" | "CPU") => ({
+      baseOptions: { modelAssetPath: model, delegate },
+      runningMode: "VIDEO",
+      numPoses: 1,
+      minPoseDetectionConfidence: 0.5,
+      minTrackingConfidence: 0.5,
+    });
     try {
-      return await v.PoseLandmarker.createFromOptions(fs, opts("GPU"));
+      return await v.PoseLandmarker.createFromOptions(fs, opts(POSE_FULL, "GPU"));
     } catch {
-      return await v.PoseLandmarker.createFromOptions(fs, opts("CPU"));
+      return await v.PoseLandmarker.createFromOptions(fs, opts(POSE_LITE, "CPU"));
     }
   })().catch((e) => { landmarkerPromise = null; throw e; });
   return landmarkerPromise;
 }
 
-/** Картинка вещи: готовая вырезка с сервера или вырезаем однотонный фон сами. */
-async function loadGarment(slug: string, fallbackUrl: string): Promise<{ img: CanvasImageSource; aspect: number }> {
+/** Готовая чистая вырезка вещи (нейросеть BiRefNet, сделана заранее) — public/ar/<slug>.png. */
+async function loadPrepared(slug: string): Promise<HTMLImageElement | null> {
+  const img = new Image();
+  img.src = `/ar/${encodeURIComponent(slug)}.png`;
+  try { await img.decode(); return img; } catch { return null; }
+}
+
+/** Картинка вещи: заранее вырезанная, готовая вырезка с сервера или вырезаем однотонный фон сами. */
+async function loadGarment(slug: string, fallbackUrl: string): Promise<{ img: CanvasImageSource; aspect: number; w: number; h: number }> {
+  const prepared = await loadPrepared(slug);
+  if (prepared) return { img: prepared, aspect: prepared.naturalHeight / prepared.naturalWidth, w: prepared.naturalWidth, h: prepared.naturalHeight };
   let url = fallbackUrl;
   let cutout = false;
   try {
@@ -52,7 +71,7 @@ async function loadGarment(slug: string, fallbackUrl: string): Promise<{ img: Ca
   img.crossOrigin = "anonymous";
   img.src = url;
   await img.decode();
-  if (cutout) return { img, aspect: img.naturalHeight / img.naturalWidth };
+  if (cutout) return { img, aspect: img.naturalHeight / img.naturalWidth, w: img.naturalWidth, h: img.naturalHeight };
 
   // Запасной путь: заливка от краёв по цвету углов → прозрачность, затем обрезка по содержимому
   const k = Math.min(1, 800 / Math.max(img.naturalWidth, img.naturalHeight));
@@ -87,12 +106,12 @@ async function loadGarment(slug: string, fallbackUrl: string): Promise<{ img: Ca
     const x = i % w, y = (i / w) | 0;
     if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
   }
-  if (kept < w * h * 0.04 || kept > w * h * 0.97) return { img, aspect: img.naturalHeight / img.naturalWidth };
+  if (kept < w * h * 0.04 || kept > w * h * 0.97) return { img, aspect: img.naturalHeight / img.naturalWidth, w: img.naturalWidth, h: img.naturalHeight };
   ctx.putImageData(im, 0, 0);
   const out = document.createElement("canvas");
   out.width = x1 - x0 + 1; out.height = y1 - y0 + 1;
   out.getContext("2d")!.drawImage(c, x0, y0, out.width, out.height, 0, 0, out.width, out.height);
-  return { img: out, aspect: out.height / out.width };
+  return { img: out, aspect: out.height / out.width, w: out.width, h: out.height };
 }
 
 type Phase = "closed" | "intro" | "loading" | "live" | "error";
@@ -120,10 +139,13 @@ export function ArTryOnButton({ productName, productSlug, imageUrl, slot, onAiPh
   const streamRef = useRef<MediaStream | null>(null);
   const rafRef = useRef(0);
   const runRef = useRef(0);
+  const rendererRef = useRef<ArRenderer | null>(null);
 
   const stop = useCallback(() => {
     runRef.current++;
     cancelAnimationFrame(rafRef.current);
+    rendererRef.current?.dispose();
+    rendererRef.current = null;
     streamRef.current?.getTracks().forEach((tr) => tr.stop());
     streamRef.current = null;
     if (videoRef.current) videoRef.current.srcObject = null;
@@ -165,6 +187,23 @@ export function ArTryOnButton({ productName, productSlug, imageUrl, slot, onAiPh
       let place: Placement | null = null;
       let lostSince = performance.now();
       let lastTs = 0;
+
+      // Верх/платья — новая посадка сеткой в WebGL; низ или без WebGL — прежняя картинка целиком
+      let renderer: ArRenderer | null = null;
+      let model: GarmentModel | null = null;
+      if (slot === "top" || slot === "outer" || slot === "dress") {
+        try {
+          renderer = new ArRenderer();
+          model = buildGarmentModel(garment.img, garment.w, garment.h);
+          renderer.setGarment(model);
+          rendererRef.current = renderer;
+        } catch (e) {
+          renderer = null; model = null;
+          reportClientError(Object.assign(new Error(`ar webgl: ${e instanceof Error ? e.message : e}`.slice(0, 300)), { digest: "try-on" }));
+        }
+      }
+      const smoother = new PoseSmoother();
+      let posBuf: Float32Array | undefined;
       setPhase("live");
 
       const loop = () => {
@@ -182,11 +221,25 @@ export function ArTryOnButton({ productName, productSlug, imageUrl, slot, onAiPh
 
         const ts = Math.max(performance.now(), lastTs + 1);
         lastTs = ts;
+        let lm: Pt[] | undefined;
+        try { lm = landmarker.detectForVideo(video, ts).landmarks[0]; } catch { /* пропускаем кадр */ }
+
+        if (renderer && model) {
+          const fit = lm ? fitTop(model, slot as "top" | "outer" | "dress", smoother.apply(lm, ts).map((p) => ({ x: (1 - p.x) * W, y: p.y * H, visibility: p.visibility })), posBuf) : null;
+          if (fit) {
+            posBuf = fit.pos;
+            lostSince = performance.now();
+            setHint(false);
+            renderer.render(canvas, fit);
+          } else {
+            if (!lm) smoother.reset();
+            if (performance.now() - lostSince > 700) setHint(true);
+          }
+          return;
+        }
+
         let next: Placement | null = null;
-        try {
-          const lm = landmarker.detectForVideo(video, ts).landmarks[0];
-          if (lm) next = fitGarment(slot, lm.map((p) => ({ x: (1 - p.x) * W, y: p.y * H, visibility: p.visibility })), garment.aspect);
-        } catch { /* пропускаем кадр */ }
+        if (lm) next = fitGarment(slot, lm.map((p) => ({ x: (1 - p.x) * W, y: p.y * H, visibility: p.visibility })), garment.aspect);
 
         if (next) {
           place = smooth(place, next);
@@ -244,7 +297,8 @@ export function ArTryOnButton({ productName, productSlug, imageUrl, slot, onAiPh
         {t("arTry.button")}
       </button>
 
-      {phase !== "closed" && (
+      {/* Портал в body: иначе шапка сайта перекрывает окно */}
+      {phase !== "closed" && typeof document !== "undefined" && createPortal(
         <div role="dialog" aria-modal="true" aria-label={t("arTry.button")} className="fixed inset-0 z-[200] flex items-center justify-center bg-black/85 p-0 backdrop-blur-sm sm:p-6">
           <div className="relative flex h-full w-full max-w-[880px] flex-col overflow-hidden border-gold/30 bg-canvas sm:h-auto sm:max-h-[94vh] sm:border">
             <div className="flex items-center justify-between border-b border-line px-5 py-3">
@@ -257,7 +311,7 @@ export function ArTryOnButton({ productName, productSlug, imageUrl, slot, onAiPh
               </button>
             </div>
 
-            <div className="relative min-h-0 flex-1 bg-black sm:flex-none sm:aspect-video">
+            <div className="relative min-h-0 flex-1 bg-black sm:flex-none sm:aspect-video sm:max-h-[calc(94vh-260px)]">
               <video ref={videoRef} playsInline muted autoPlay className="hidden" />
               <canvas ref={canvasRef} className={`absolute inset-0 h-full w-full object-contain ${phase === "live" ? "opacity-100" : "opacity-0"}`} />
 
@@ -324,7 +378,7 @@ export function ArTryOnButton({ productName, productSlug, imageUrl, slot, onAiPh
             </div>
           </div>
         </div>
-      )}
+      , document.body)}
     </>
   );
 }
