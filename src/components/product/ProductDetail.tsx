@@ -182,6 +182,9 @@ export function ProductDetail({ product, requestedColor, tryOn, aiPhoto, anywear
               imageUrl={tryOnImage}
               slot={arSlot}
               onAiPhoto={aiPhoto ? () => setPhotoSignal((n) => n + 1) : undefined}
+              sizes={sizes}
+              size={size}
+              onSize={setSize}
             />
           )}
           {tryOn === "ar" && tryOnImage && aiPhoto && (

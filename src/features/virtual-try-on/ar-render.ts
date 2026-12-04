@@ -163,7 +163,19 @@ export type TopSlot = "top" | "outer" | "dress";
  * pts — точки позы в пикселях экрана (зеркально: правое плечо человека — слева на экране).
  * null — плеч не видно.
  */
-export function fitTop(m: GarmentModel, slot: TopSlot, pts: Pt[], out?: Float32Array, view?: { w: number; h: number }): Fit | null {
+export type P3 = { x: number; y: number; z: number };
+/** Состояние посадки между кадрами: сглаженный поворот корпуса. */
+export type FitState = { sinY: number };
+
+/**
+ * opts.world — 3D-точки позы (метры, MediaPipe worldLandmarks): по ним считаем поворот корпуса,
+ * чтобы боком вещь сужалась, но не укорачивалась и сдвигалась к груди.
+ * opts.size — множитель размера: >1 свободнее/длиннее (размер больше вашего), <1 теснее.
+ */
+export function fitTop(
+  m: GarmentModel, slot: TopSlot, pts: Pt[], out?: Float32Array, view?: { w: number; h: number },
+  opts?: { world?: P3[]; size?: number; state?: FitState },
+): Fit | null {
   // Экранные стороны берём по x, а не по индексу: видео зеркальное, и «правое плечо» MediaPipe оказывается справа на экране
   const flip = (pts[R_SH]?.x ?? 0) > (pts[L_SH]?.x ?? 0);
   const side = (r: number, l: number) => (flip ? l : r);
@@ -189,16 +201,34 @@ export function fitTop(m: GarmentModel, slot: TopSlot, pts: Pt[], out?: Float32A
       const n = len(vx, vy); vx /= n; vy /= n;
     }
   }
+  // Поворот корпуса: синус угла между линией плеч и плоскостью экрана (по глубине z)
+  let sinY = 0;
+  const w = opts?.world;
+  const iL = side(R_SH, L_SH), iR = side(L_SH, R_SH);
+  if (w && w[iL] && w[iR]) {
+    const dx = w[iR]!.x - w[iL]!.x, dy = w[iR]!.y - w[iL]!.y, dz = w[iR]!.z - w[iL]!.z;
+    const l3 = Math.hypot(dx, dy, dz);
+    if (l3 > 1e-4) sinY = Math.max(-0.92, Math.min(0.92, dz / l3));
+  }
+  if (opts?.state) { sinY = opts.state.sinY + (sinY - opts.state.sinY) * 0.35; opts.state.sinY = sinY; }
+  const cosY = Math.max(0.4, Math.sqrt(1 - sinY * sinY));
+  const trueSw = sw / cosY;
+
   const expand = slot === "outer" ? 1.16 : slot === "dress" ? 1.05 : 1.09;
   const gsw = len(m.gr.x - m.gl.x, m.gr.y - m.gl.y);
-  const s = (sw * expand) / gsw;
+  const k = Math.max(0.8, Math.min(1.3, opts?.size ?? 1));
+  // По вертикали — настоящий масштаб тела, по горизонтали — проекция корпуса (плечи + толщина тела боком)
+  const sV = (trueSw * expand * k) / gsw;
+  const sH = sV * Math.min(1, cosY + 0.42 * Math.abs(sinY));
   // Шов плеча чуть выше точки сустава
   const lift = sw * 0.06;
-  const cx = (pl.x + pr.x) / 2 - vx * lift, cy = (pl.y + pr.y) / 2 - vy * lift;
+  // Боком грудь (и застёжка) смещается к той стороне, куда человек повернулся
+  const shift = trueSw * 0.2 * sinY;
+  const cx = (pl.x + pr.x) / 2 - vx * lift + ux * shift, cy = (pl.y + pr.y) / 2 - vy * lift + uy * shift;
   const gmx = (m.gl.x + m.gr.x) / 2, gmy = (m.gl.y + m.gr.y) / 2;
 
   const T = (gxv: number, gyv: number): [number, number] => {
-    const dx = (gxv - gmx) * s, dy = (gyv - gmy) * s;
+    const dx = (gxv - gmx) * sH, dy = (gyv - gmy) * sV;
     return [cx + ux * dx + vx * dy, cy + uy * dx + vy * dy];
   };
 

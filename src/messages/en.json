@@ -161,7 +161,10 @@
         "camera": "No camera access. Allow the camera in your browser settings.",
         "unsupported": "This browser doesn't support the camera. Open a recent Chrome or Safari.",
         "generic": "Couldn't start. Check your connection and try again."
-      }
+      },
+      "size": "Size",
+      "rec": "Your size: {size} (approx.)",
+      "recWait": "Measuring your size — face the camera"
     }
   },
   "newsletter": {

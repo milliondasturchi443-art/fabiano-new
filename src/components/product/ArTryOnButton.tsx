@@ -4,7 +4,8 @@ import { createPortal } from "react-dom";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { fitGarment, smooth, type ArSlot, type Placement, type Pt } from "@/features/virtual-try-on/ar-fit";
-import { ArRenderer, buildGarmentModel, fitTop, PoseSmoother, type GarmentModel } from "@/features/virtual-try-on/ar-render";
+import { ArRenderer, buildGarmentModel, fitTop, PoseSmoother, type FitState, type GarmentModel, type P3 } from "@/features/virtual-try-on/ar-render";
+import { SizeMeter, sizeFitFactor } from "@/features/virtual-try-on/ar-size";
 import { reportClientError } from "@/lib/client-error";
 
 /**
@@ -17,7 +18,7 @@ const POSE_FULL = "https://storage.googleapis.com/mediapipe-models/pose_landmark
 const POSE_LITE = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
 
 interface PoseLandmarker {
-  detectForVideo(video: HTMLVideoElement, ts: number): { landmarks: Pt[][] };
+  detectForVideo(video: HTMLVideoElement, ts: number): { landmarks: Pt[][]; worldLandmarks?: P3[][] };
 }
 interface VisionModule {
   FilesetResolver: { forVisionTasks(path: string): Promise<unknown> };
@@ -124,15 +125,23 @@ interface Props {
   slot: ArSlot;
   /** Открыть реалистичную AI-примерку по фото */
   onAiPhoto?: () => void;
+  /** Размеры товара (по порядку) и выбранный на странице — выбор в примерке меняет посадку и сам размер на странице */
+  sizes?: string[];
+  size?: string | null;
+  onSize?: (s: string) => void;
 }
 
-export function ArTryOnButton({ productName, productSlug, imageUrl, slot, onAiPhoto }: Props) {
+export function ArTryOnButton({ productName, productSlug, imageUrl, slot, onAiPhoto, sizes = [], size = null, onSize }: Props) {
   const t = useTranslations("product");
   const [phase, setPhase] = useState<Phase>("closed");
   const [err, setErr] = useState<ErrKey>("generic");
   const [step, setStep] = useState<"camera" | "model" | "garment">("camera");
   const [hint, setHint] = useState(false);
   const [shot, setShot] = useState<string | null>(null);
+  const [rec, setRec] = useState<string | null>(null);
+  // Выбранный размер и рекомендация читаются в цикле кадров — через ref, без перезапуска камеры
+  const sizeK = useRef(1);
+  useEffect(() => { sizeK.current = sizeFitFactor(sizes, size, rec); }, [sizes, size, rec]);
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -162,6 +171,7 @@ export function ArTryOnButton({ productName, productSlug, imageUrl, slot, onAiPh
     const run = ++runRef.current;
     setPhase("loading");
     setHint(false);
+    setRec(null);
     try {
       setStep("camera");
       const stream = await navigator.mediaDevices.getUserMedia({
@@ -203,6 +213,8 @@ export function ArTryOnButton({ productName, productSlug, imageUrl, slot, onAiPh
         }
       }
       const smoother = new PoseSmoother();
+      const fitState: FitState = { sinY: 0 };
+      const meter = new SizeMeter(sizes);
       let posBuf: Float32Array | undefined;
       setPhase("live");
 
@@ -222,11 +234,15 @@ export function ArTryOnButton({ productName, productSlug, imageUrl, slot, onAiPh
         const ts = Math.max(performance.now(), lastTs + 1);
         lastTs = ts;
         let lm: Pt[] | undefined;
-        try { lm = landmarker.detectForVideo(video, ts).landmarks[0]; } catch { /* пропускаем кадр */ }
+        let world: P3[] | undefined;
+        try { const r = landmarker.detectForVideo(video, ts); lm = r.landmarks[0]; world = r.worldLandmarks?.[0]; } catch { /* пропускаем кадр */ }
 
         if (renderer && model) {
-          const fit = lm ? fitTop(model, slot as "top" | "outer" | "dress", smoother.apply(lm, ts).map((p) => ({ x: (1 - p.x) * W, y: p.y * H, visibility: p.visibility })), posBuf, { w: W, h: H }) : null;
-          if (fit) {
+          const scr = lm ? smoother.apply(lm, ts).map((p) => ({ x: (1 - p.x) * W, y: p.y * H, visibility: p.visibility })) : null;
+          const fit = scr ? fitTop(model, slot as "top" | "outer" | "dress", scr, posBuf, { w: W, h: H }, { world, size: sizeK.current, state: fitState }) : null;
+          if (scr && fit) {
+            const r = meter.add(scr, fitState.sinY);
+            if (r) setRec((p) => (p === r ? p : r));
             posBuf = fit.pos;
             lostSince = performance.now();
             setHint(false);
@@ -299,8 +315,8 @@ export function ArTryOnButton({ productName, productSlug, imageUrl, slot, onAiPh
 
       {/* Портал в body: иначе шапка сайта перекрывает окно */}
       {phase !== "closed" && typeof document !== "undefined" && createPortal(
-        <div role="dialog" aria-modal="true" aria-label={t("arTry.button")} className="fixed inset-0 z-[200] flex items-center justify-center bg-black/85 p-0 backdrop-blur-sm sm:p-6">
-          <div className="relative flex h-full w-full max-w-[880px] flex-col overflow-hidden border-gold/30 bg-canvas sm:h-auto sm:max-h-[94vh] sm:border">
+        <div role="dialog" aria-modal="true" aria-label={t("arTry.button")} className="fixed inset-0 z-[200] flex items-center justify-center bg-black/85 p-0 backdrop-blur-sm sm:p-3">
+          <div className="relative flex h-full w-full max-w-[1240px] flex-col overflow-hidden border-gold/30 bg-canvas sm:h-auto sm:max-h-[97vh] sm:border">
             <div className="flex items-center justify-between border-b border-line px-5 py-3">
               <div className="min-w-0">
                 <p className="caps text-[0.62rem] text-gold">{t("arTry.button")}</p>
@@ -311,7 +327,7 @@ export function ArTryOnButton({ productName, productSlug, imageUrl, slot, onAiPh
               </button>
             </div>
 
-            <div className="relative min-h-0 flex-1 bg-black sm:flex-none sm:aspect-video sm:max-h-[calc(94vh-260px)]">
+            <div className="relative min-h-0 flex-1 bg-black sm:flex-none sm:aspect-video sm:max-h-[calc(97vh-250px)]">
               <video ref={videoRef} playsInline muted autoPlay className="hidden" />
               <canvas ref={canvasRef} className={`absolute inset-0 h-full w-full object-contain ${phase === "live" ? "opacity-100" : "opacity-0"}`} />
 
@@ -358,7 +374,24 @@ export function ArTryOnButton({ productName, productSlug, imageUrl, slot, onAiPh
               )}
             </div>
 
-            <div className="space-y-3 border-t border-line p-5">
+            <div className="space-y-3 border-t border-line px-5 py-4">
+              {phase === "live" && sizes.length > 1 && (
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <span className="caps mr-1 text-[0.62rem] text-muted">{t("arTry.size")}</span>
+                  {sizes.map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      onClick={() => onSize?.(s)}
+                      className={`relative min-w-[2.75rem] border px-3 py-1.5 text-sm transition ${s === size ? "border-gold bg-gold/15 text-champagne" : "border-line text-ink/80 hover:border-gold/60"}`}
+                    >
+                      {s}
+                      {s === rec && <span className="absolute -right-1.5 -top-1.5 h-2.5 w-2.5 rounded-full bg-gold" aria-hidden />}
+                    </button>
+                  ))}
+                  <span className="ml-1 text-xs text-gold" aria-live="polite">{rec ? t("arTry.rec", { size: rec }) : t("arTry.recWait")}</span>
+                </div>
+              )}
               {phase === "live" ? (
                 <div className="grid grid-cols-2 gap-3">
                   <button type="button" onClick={snap} className="btn btn-primary w-full">{t("arTry.snap")}</button>

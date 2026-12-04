@@ -161,7 +161,10 @@
         "camera": "Kameraga ruxsat yoʻq. Brauzer sozlamalarida kamerani yoqing.",
         "unsupported": "Bu brauzer kamerani qoʻllab-quvvatlamaydi. Yangi Chrome yoki Safari’ni oching.",
         "generic": "Ishga tushirib boʻlmadi. Internetni tekshirib, qayta urinib koʻring."
-      }
+      },
+      "size": "O‘lcham",
+      "rec": "Sizga mos: {size} (taxminan)",
+      "recWait": "O‘lchamingiz aniqlanmoqda — kameraga to‘g‘ri qarang"
     }
   },
   "newsletter": {
