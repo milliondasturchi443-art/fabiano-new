@@ -69,9 +69,10 @@ export interface GarmentModel {
   sso: Float32Array;
   sside: Float32Array;
   sidx: Uint16Array;
-  /** Начало оси левого/правого рукава у плеча (пиксели картинки). */
+  /** Начало оси левого/правого рукава у плеча (пиксели картинки) и длина рукава по оси. */
   al: Pt;
   ar: Pt;
+  slen: [number, number];
 }
 
 const smoothstep = (e0: number, e1: number, x: number) => {
@@ -109,12 +110,13 @@ export function buildGarmentModel(src: CanvasImageSource, w: number, h: number):
   // Рукава: ось идёт вдоль внешнего края силуэта от плеча до манжеты (манжета — где край резко уходит внутрь)
   const sleeveW = span * 0.22;
   const cuffOf = (edge: number[], inward: number) => {
-    for (let y = ys + Math.round(span * 0.3); y < bottom; y++) {
+    const maxY = Math.min(bottom, ys + Math.round(span * 1.45));
+    for (let y = ys + Math.round(span * 0.3); y < maxY; y++) {
       const a0 = edge[y]!, a1 = edge[y + 1]!;
       if (a0 < 0 || a1 < 0) return y;
       if ((a1 - a0) * inward > span * 0.09) return y;
     }
-    return bottom;
+    return maxY;
   };
   const cuffL = cuffOf(left, 1), cuffR = cuffOf(right, -1);
   const axis = (edge: number[], sign: number, cuff: number) => {
@@ -199,6 +201,7 @@ export function buildGarmentModel(src: CanvasImageSource, w: number, h: number):
     tex, w, h, gl, gr, gx, gy, uv, cut, idx: new Uint16Array(tris),
     sg: new Float32Array(sg), suv: new Float32Array(suv), ssa: new Float32Array(ssa), sso: new Float32Array(sso),
     sside: new Float32Array(sside), sidx: new Uint16Array(sidx), al, ar,
+    slen: [axL.arc[cuffL]! / k, axR.arc[cuffR]! / k],
   };
 }
 
@@ -309,12 +312,12 @@ export function fitTop(
     const l1 = len(d1x, d1y);
     if (l1 < sw * 0.15) return null;
     d1x /= l1; d1y /= l1;
-    let d2x = d1x, d2y = d1y;
+    let d2x = d1x, d2y = d1y, l2 = l1 * 0.95;
     if (seen(wr, 0.4)) {
-      const ex = wr.x - el.x, ey = wr.y - el.y, l2 = len(ex, ey);
-      if (l2 > sw * 0.1) { d2x = ex / l2; d2y = ey / l2; }
+      const ex = wr.x - el.x, ey = wr.y - el.y, lw = len(ex, ey);
+      if (lw > sw * 0.1) { d2x = ex / lw; d2y = ey / lw; l2 = lw; }
     }
-    return { x0, y0, x1: el.x, y1: el.y, d1x, d1y, l1, d2x, d2y };
+    return { x0, y0, x1: el.x, y1: el.y, d1x, d1y, l1, d2x, d2y, l2 };
   };
   const armL = arm(m.al, pts[side(R_EL, L_EL)], pts[side(R_WR, L_WR)]);
   const armR = arm(m.ar, pts[side(L_EL, R_EL)], pts[side(L_WR, R_WR)]);
@@ -342,7 +345,13 @@ export function fitTop(
   for (let v = 0; v < ns; v++) {
     const sd = m.sside[v]!;
     const A = sd > 0 ? armL : armR;
-    const [x, y] = A ? onArm(A, m.ssa[v]! * sV, m.sso[v]! * sH, sd) : T(m.sg[v * 2]!, m.sg[v * 2 + 1]!);
+    let S = m.ssa[v]! * sV;
+    if (A) {
+      // Длинный рукав кончается на запястье (рука на экране может быть короче/длиннее из-за ракурса); короткий — как есть
+      const nat = (sd > 0 ? m.slen[0] : m.slen[1]) * sV, armLen = A.l1 + A.l2;
+      if (nat > armLen * 0.7) S *= (armLen * 1.03) / nat;
+    }
+    const [x, y] = A ? onArm(A, S, m.sso[v]! * sH, sd) : T(m.sg[v * 2]!, m.sg[v * 2 + 1]!);
     spos[v * 2] = x; spos[v * 2 + 1] = y;
   }
 
